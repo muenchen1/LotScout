@@ -1,5 +1,7 @@
 # LotScout
 
+> **English summary:** LotScout is a macOS app for watching, saving and analysing eBay listings: saved searches in folders, regular updates of running listings, price and quantity history, price groups and statistics. All data stays in a local SQLite database on your Mac. The user interface is currently **German only** and the app is set up for **ebay.de** (prices and shipping for delivery to Germany). To fetch data from eBay you need your own free eBay developer key; eBay does not allow sharing keys. Licence: MIT.
+
 LotScout ist ein Programm für macOS, mit dem Sie eBay-Angebote beobachten, speichern und auswerten: eigene Suchen in Ordnern, Abgleich laufender Angebote, Preis- und Mengenhistorie, Preisgruppen mit Vergleichspreis und Max-Gebot, Statistik und Export. Alle Daten liegen in einer SQLite-Datenbank auf Ihrem Mac.
 
 LotScout ist ein privates Projekt und steht in keiner Verbindung zu eBay.
