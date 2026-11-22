@@ -4,11 +4,13 @@ set -e
 cd "$(dirname "$0")"
 VERSION=$(plutil -extract CFBundleShortVersionString raw Info.plist)
 KENNUNG=$(plutil -extract CFBundleIdentifier raw Info.plist)
-swift build -c release --triple x86_64-apple-macosx14.0 --scratch-path .build/x86_64
-swift build -c release --triple arm64-apple-macosx14.0 --scratch-path .build/arm64
+# Zwischendateien außerhalb des Projektordners (rund 600 MB), damit sie nicht mit Cloud-Ordnern abgeglichen werden
+C="${LOTSCOUT_BAU:-$HOME/Library/Caches/LotScout-Bau}"
+swift build -c release --triple x86_64-apple-macosx14.0 --scratch-path "$C/x86_64"
+swift build -c release --triple arm64-apple-macosx14.0 --scratch-path "$C/arm64"
 rm -rf build; A=build/LotScout.app
 mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources/de.lproj"
-lipo -create .build/x86_64/x86_64-apple-macosx/release/Auktionsarchiv .build/arm64/arm64-apple-macosx/release/Auktionsarchiv -output "$A/Contents/MacOS/Auktionsarchiv"
+lipo -create "$C/x86_64/x86_64-apple-macosx/release/Auktionsarchiv" "$C/arm64/arm64-apple-macosx/release/Auktionsarchiv" -output "$A/Contents/MacOS/Auktionsarchiv"
 cp Info.plist "$A/Contents/Info.plist"
 cp Ressourcen/LotScout.icns "$A/Contents/Resources/LotScout.icns"
 codesign --force -s - -r="designated => identifier \"$KENNUNG\"" "$A"
