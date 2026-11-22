@@ -1,0 +1,17 @@
+# Bauergebnisse
+.build/
+build/
+*.app
+*.zip
+# Persönliche Daten nie ins Repository
+*.sqlite
+*.sqlite-*
+*.lotscout-sperre
+*.db5
+ebay_*.json
+*.token
+Bilder/
+pics/
+pics_neu/
+Sicherungen/
+.DS_Store
