@@ -65,12 +65,12 @@ Die E-Mail-Adresse, die eBay zusätzlich abfragt, dient nur als Warnadresse, fal
 
 | | Weg A: eigener Empfangsdienst | Weg B: Ausnahme beantragen |
 |---|---|---|
-| Was Sie tun | einen kleinen Dienst bei einem Anbieter einrichten (zum Beispiel Cloudflare Workers mit kostenlosem Tarif), Adresse und Kennwort bei eBay eintragen, Testmeldung senden | im Entwicklerportal den Schalter "Not persisting eBay data" setzen und einen Grund wählen |
+| Was Sie tun | den Dienst aus der Vorlage bei Cloudflare einrichten (kostenloser Tarif), Adresse und Kennwort bei eBay eintragen, Testmeldung senden | im Entwicklerportal den Schalter "Not persisting eBay data" setzen und einen Grund wählen |
 | Aufwand | einmalig, geschätzt eine Stunde; technisches Grundverständnis hilfreich | wenige Minuten |
 | Laufend | Dienst muss erreichbar bleiben; meist kein weiterer Aufwand | keiner |
 | Passt zu LotScout? | ja | nur eingeschränkt: Die Ausnahme setzt voraus, dass Sie **keine eBay-Daten speichern**. LotScout speichert aber Angebotsdaten mit Verkäufernamen auf Ihrem Mac. Falsche Angaben können laut eBay zu Strafen oder zur Sperre führen. |
 
-Die Entscheidung und die Verantwortung gegenüber eBay liegen bei Ihnen. Für Weg A ist eine fertige Vorlage des Empfangsdienstes mit Schritt-für-Schritt-Anleitung geplant; bis dahin finden Sie die Anforderungen in der oben verlinkten eBay-Anleitung.
+Die Entscheidung und die Verantwortung gegenüber eBay liegen bei Ihnen. Für Weg A liegt eine fertige Vorlage mit Schritt-für-Schritt-Anleitung im Ordner [empfangsdienst](empfangsdienst/ANLEITUNG.md): Sie richtet den Dienst bei Cloudflare ein (kostenloser Tarif), wo er rund um die Uhr läuft, auch wenn Ihr Mac aus ist.
 
 
 ## Updates und Ihre Daten
