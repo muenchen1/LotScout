@@ -108,6 +108,18 @@ enum SicherungsTest {
                 pruefe(meldung.contains("Manifest") && gleich(z0, zNach), "G13 Datei in pics_neu auf 0 Bytes verkürzt: abgelehnt (\(meldung.prefix(110))), nichts geändert")
                 try? fm.removeItem(atPath: kopie)
             }
+            do {   // Gesamtsicherung aus einer neueren Fassung (Prüfbericht Codex 22.11.2026 Abend): abgelehnt, nichts geändert
+                let kopie = ziel + "/neuere_fassung"
+                try fm.copyItem(atPath: o, toPath: kopie)
+                var nq: OpaquePointer?; sqlite3_open(kopie + "/Datenbank.sqlite", &nq)
+                sqlite3_exec(nq, "PRAGMA user_version = \(Datenbank.schemaVersion + 1)", nil, nil, nil); sqlite3_close(nq)
+                try Gesamtsicherung.schreibeManifest(kopie)
+                let z0 = try zustand(); var meldung = ""
+                do { _ = try await z.gesamtWiederherstellen(aus: kopie) } catch { meldung = error.localizedDescription }
+                let zNach = try zustand()
+                pruefe(meldung.contains("neueren LotScout-Fassung") && gleich(z0, zNach), "G18 Gesamtsicherung mit Schemastand \(Datenbank.schemaVersion + 1): abgelehnt (\(meldung.prefix(110))), nichts geändert")
+                try? fm.removeItem(atPath: kopie)
+            }
             do {   // ältere Sicherung ohne Manifest: wird angenommen, Hinweis nennt die schwächere Prüfung
                 let kopie = ziel + "/ohne_manifest"
                 try fm.copyItem(atPath: o, toPath: kopie); try fm.removeItem(atPath: kopie + "/" + Gesamtsicherung.manifestDatei)
@@ -212,6 +224,14 @@ enum SicherungsTest {
             let leer = ordner + "/drei_leere_tabellen.sqlite"; var lt: OpaquePointer?
             sqlite3_open(leer, &lt); sqlite3_exec(lt, "CREATE TABLE artikel(x); CREATE TABLE ordner(x); CREATE TABLE suchmaske(x)", nil, nil, nil); sqlite3_close(lt)
             do { try db.wiederherstellen(aus: leer); pruefe(false, "S7b Datei mit drei leeren Tabellen artikel, ordner, suchmaske: Soll abgelehnt") } catch { pruefe(true, "S7b Datei mit drei leeren Tabellen abgelehnt: \(error.localizedDescription.prefix(160))") }
+            // Sicherung aus einer neueren Fassung (Prüfbericht Codex 22.11.2026 Abend): gültige Datenbank mit höherem Schemastand
+            let neuer = ordner + "/neuere_fassung.sqlite"
+            var nq: OpaquePointer?; sqlite3_open(neuer, &nq)
+            if let b = sqlite3_backup_init(nq, "main", db.verbindung, "main") { sqlite3_backup_step(b, -1); sqlite3_backup_finish(b) }
+            sqlite3_exec(nq, "PRAGMA user_version = \(Datenbank.schemaVersion + 1)", nil, nil, nil); sqlite3_close(nq)
+            do { try db.wiederherstellen(aus: neuer); pruefe(false, "S7c Sicherung mit Schemastand \(Datenbank.schemaVersion + 1): Soll abgelehnt") }
+            catch { pruefe(error.localizedDescription.contains("neueren LotScout-Fassung"), "S7c Sicherung aus neuerer Fassung abgelehnt: \(error.localizedDescription.prefix(120))") }
+            pruefe(db.schemaStand() == Datenbank.schemaVersion, "S7d Schemastand des Ziels unverändert \(db.schemaStand())")
             pruefe(try db.inhaltsSumme() == geaendert, "S8 Nach abgelehnten Versuchen unverändert")
 
             // Wiederherstellen

@@ -2,7 +2,7 @@
 
 > **English summary:** LotScout is a macOS app for watching, saving and analysing eBay listings: saved searches in folders, regular updates of running listings, price and quantity history, price groups and statistics. All data stays in a local SQLite database on your Mac. The user interface is currently **German only** and the app is set up for **ebay.de** (prices and shipping for delivery to Germany). To fetch data from eBay you need your own free eBay developer key; eBay does not allow sharing keys. Licence: MIT.
 
-LotScout ist ein Programm für macOS, mit dem Sie eBay-Angebote beobachten, speichern und auswerten: eigene Suchen in Ordnern, Abgleich laufender Angebote, Preis- und Mengenhistorie, Preisgruppen mit Vergleichspreis und Max-Gebot, Statistik und Export. Alle Daten liegen in einer SQLite-Datenbank auf Ihrem Mac.
+LotScout ist ein Programm für macOS, mit dem Sie eBay-Angebote beobachten, speichern und auswerten: eigene Suchen in Ordnern, Abgleich laufender Angebote, Preis- und Mengenhistorie, Preisgruppen mit Vergleichspreis und Max-Gebot, Statistik und Export. Ihr Artikelbestand liegt in einer SQLite-Datenbank auf Ihrem Mac; nur die von eBay geschickten Kontolöschmeldungen landen beim Empfangsdienst (siehe unten).
 
 LotScout ist ein privates Projekt und steht in keiner Verbindung zu eBay.
 
@@ -51,7 +51,7 @@ Der Schlüssel wird nur im macOS-Schlüsselbund gespeichert, nicht in den Einste
 
 ## Die eBay-Pflicht "Marketplace Account Deletion" (ehrlich erklärt)
 
-Dieser Schritt hat mit LotScout selbst nichts zu tun, er ist eine Vorgabe von eBay für **jeden** Production-Schlüssel. Er ist für jemanden, der einfach nur seine Artikel verwalten will, leider der komplizierteste Teil.
+Dieser Schritt ist eine Vorgabe von eBay für **jeden** Production-Schlüssel; LotScout selbst ruft die Meldungen nicht ab. Er ist für jemanden, der einfach nur seine Artikel verwalten will, leider der komplizierteste Teil.
 
 **Worum es geht:** Wenn ein eBay-Mitglied sein Konto löscht, informiert eBay alle Entwickler, damit diese gespeicherte Daten des Mitglieds löschen können. Dafür muss jeder Entwickler eine Empfangsstelle angeben. Solange das nicht geregelt ist, schaltet eBay den Schlüssel nicht frei.
 
@@ -67,7 +67,7 @@ Die E-Mail-Adresse, die eBay zusätzlich abfragt, dient nur als Warnadresse, fal
 |---|---|---|
 | Was Sie tun | den Dienst aus der Vorlage bei Cloudflare einrichten (kostenloser Tarif), Adresse und Kennwort bei eBay eintragen, Testmeldung senden | im Entwicklerportal den Schalter "Not persisting eBay data" setzen und einen Grund wählen |
 | Aufwand | einmalig, geschätzt eine Stunde; technisches Grundverständnis hilfreich | wenige Minuten |
-| Laufend | Dienst muss erreichbar bleiben; meist kein weiterer Aufwand | keiner |
+| Laufend | Dienst muss erreichbar bleiben; die empfangenen Meldungen liegen beim Empfangsdienst (Cloudflare), nicht in LotScout. Wie Sie mit lokal gespeicherten Daten gemeldeter Mitglieder umgehen, entscheiden Sie selbst; eBay erwartet, dass gespeicherte Daten gemeldeter Mitglieder behandelt werden | keiner |
 | Passt zu LotScout? | ja | nur eingeschränkt: Die Ausnahme setzt voraus, dass Sie **keine eBay-Daten speichern**. LotScout speichert aber Angebotsdaten mit Verkäufernamen auf Ihrem Mac. Falsche Angaben können laut eBay zu Strafen oder zur Sperre führen. |
 
 Die Entscheidung und die Verantwortung gegenüber eBay liegen bei Ihnen. Für Weg A liegt eine fertige Vorlage mit Schritt-für-Schritt-Anleitung im Ordner [empfangsdienst](empfangsdienst/ANLEITUNG.md): Sie richtet den Dienst bei Cloudflare ein (kostenloser Tarif), wo er rund um die Uhr läuft, auch wenn Ihr Mac aus ist.

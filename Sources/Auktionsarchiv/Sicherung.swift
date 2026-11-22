@@ -1,6 +1,7 @@
 import Foundation
 import SQLite3
 import AppKit
+import SwiftUI
 
 /// Datenbank sichern, prüfen, komprimieren, reparieren und wiederherstellen (15.11.2026, Voraussetzung für den Parallelbetrieb).
 /// Gesichert wird nur die Datenbankdatei (wie BayWotch "Datenbank sichern"); Bilder (pics, pics_neu) und Einstellungen nicht.
@@ -101,6 +102,12 @@ extension Datenbank {
         guard let tabellen = werte("SELECT name FROM sqlite_master WHERE type='table'") else { return (false, "keine SQLite-Datei") }
         let fehlt = ["artikel", "ordner", "suchmaske"].filter { !tabellen.contains($0) }
         if !fehlt.isEmpty { return (false, "keine LotScout-Datenbank (es fehlt: \(fehlt.joined(separator: ", ")))") }
+        // Schemastand (Prüfbericht Codex 22.11.2026 Abend): Eine Sicherung aus einer neueren LotScout-Fassung wird abgelehnt,
+        // bevor irgendetwas ersetzt wird (gilt für Datenbank- und Gesamtwiederherstellung und Reparatur, alle prüfen hier).
+        let stand = Int32(werte("PRAGMA user_version")?.first ?? "0") ?? 0
+        if stand > Datenbank.schemaVersion {
+            return (false, "Sie stammt aus einer neueren LotScout-Fassung (Schemastand \(stand), dieses Programm kennt \(Datenbank.schemaVersion)). Bitte die neuere Fassung verwenden. Es wurde nichts verändert.")
+        }
         // Pflichtschema (15.11.2026, Prüfbericht Codex Abend): alle Tabellen und Kernspalten aus dem Umzug. Spalten und Tabellen,
         // die LotScout beim Start selbst nachrüstet, dürfen in älteren Sicherungen fehlen.
         var mangel: [String] = []
@@ -193,7 +200,9 @@ extension AppZustand {
             let mb = ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0) / 1_000_000
             db.ereignis("Info", "Datenbank gesichert nach \(url.path) (\(mb) MB, geprüft)")
             UserDefaults.standard.set(Datenbank.jetzt, forKey: "sicherung.zuletzt")
-            status = "Datenbank gesichert: \(url.lastPathComponent) (\(mb) MB, geprüft)"
+            let weg = SicherungsAufbewahrung.aufraeumen(ordner: url.deletingLastPathComponent().path, art: .datenbank)
+            if !weg.isEmpty { db.ereignis("Info", "Ältere Datenbanksicherungen in den Papierkorb: " + weg.joined(separator: ", ")) }
+            status = "Datenbank gesichert: \(url.lastPathComponent) (\(mb) MB, geprüft)" + (weg.isEmpty ? "" : ", \(weg.count) ältere in den Papierkorb")
         } catch { fehler = error.localizedDescription; status = "" }
     }
 
@@ -298,5 +307,65 @@ extension AppZustand {
         task.arguments = ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.5; done; /usr/bin/open \"\(pfad)\""]
         try? task.run()
         NSApplication.shared.terminate(nil)
+    }
+}
+
+
+/// Alte Sicherungen aufräumen (Wunsch Nutzer 22.11.2026: "aus meiner Sicht reicht eine", für andere Nutzer einstellbar).
+/// Nach jeder neuen, geprüften Sicherung werden ältere Sicherungen derselben Art im selben Ordner in den Papierkorb gelegt,
+/// bis nur noch die eingestellte Zahl übrig ist (die neue zählt mit). Nur Dateien und Ordner mit den LotScout-Namen; alles
+/// andere im Ordner bleibt unberührt. Papierkorb statt endgültig, damit ein Irrtum rückgängig zu machen ist.
+enum SicherungsAufbewahrung {
+    enum Art: String { case datenbank = "LotScout_Sicherung_", gesamt = "LotScout_Gesamtsicherung_", vorUpdate = "LotScout_vor_Update_" }
+    static let schluesselDatenbank = "sicherung.behaltenDatenbank"
+    static let schluesselGesamt = "sicherung.behaltenGesamt"
+    /// Eingestellte Zahl, Vorgabe 1 (nicht gesetzt = 1); Sicherungen vor einem Update: immer 1
+    static func anzahl(_ art: Art) -> Int {
+        switch art {
+        case .vorUpdate: return 1
+        case .datenbank: let v = UserDefaults.standard.integer(forKey: schluesselDatenbank); return v > 0 ? v : 1
+        case .gesamt: let v = UserDefaults.standard.integer(forKey: schluesselGesamt); return v > 0 ? v : 1
+        }
+    }
+    /// Rückgabe: Namen der in den Papierkorb gelegten Einträge
+    @discardableResult
+    static func aufraeumen(ordner: String, art: Art, behalten: Int? = nil, papierkorb: Bool = true) -> [String] {
+        let fm = FileManager.default
+        let n = max(1, behalten ?? anzahl(art))
+        let namen = ((try? fm.contentsOfDirectory(atPath: ordner)) ?? []).filter { name in
+            guard name.hasPrefix(art.rawValue) else { return false }
+            var ordnerTyp: ObjCBool = false
+            fm.fileExists(atPath: ordner + "/" + name, isDirectory: &ordnerTyp)
+            // Gesamtsicherungen zählen nur, wenn sie fertig sind (Inhalt.txt wird zuletzt geschrieben). Unfertige Ordner, z. B. nach
+            // Beenden während der Sicherung (22.11.2026 22:15), werden weder mitgezählt noch angefasst (Prüfung SA4).
+            return art == .gesamt ? (ordnerTyp.boolValue && fm.fileExists(atPath: ordner + "/" + name + "/" + Gesamtsicherung.inhaltDatei))
+                                  : (!ordnerTyp.boolValue && name.hasSuffix(".sqlite"))
+        }
+        func datum(_ name: String) -> Date {
+            let a = try? fm.attributesOfItem(atPath: ordner + "/" + name)
+            return (a?[.creationDate] as? Date) ?? (a?[.modificationDate] as? Date) ?? .distantPast
+        }
+        let sortiert = namen.sorted { datum($0) > datum($1) }
+        var weg: [String] = []
+        for name in sortiert.dropFirst(n) {
+            let u = URL(fileURLWithPath: ordner + "/" + name)
+            // papierkorb: false nur im Prüflauf (Testdateien unter /tmp sollen nicht im Papierkorb des Nutzers landen)
+            if (papierkorb ? (try? fm.trashItem(at: u, resultingItemURL: nil)) : (try? fm.removeItem(at: u))) != nil { weg.append(name) }
+        }
+        return weg
+    }
+}
+
+/// Einstellungsbereich "Sicherungen aufbewahren"
+struct SicherungsAufbewahrungAnsicht: View {
+    @AppStorage(SicherungsAufbewahrung.schluesselDatenbank) private var db = 1
+    @AppStorage(SicherungsAufbewahrung.schluesselGesamt) private var gesamt = 1
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Stepper("Datenbanksicherungen aufbewahren: \(max(1, db))", value: $db, in: 1...20)
+            Stepper("Gesamtsicherungen aufbewahren: \(max(1, gesamt))", value: $gesamt, in: 1...20)
+            Text("Nach jeder neuen, geprüften Sicherung legt LotScout ältere Sicherungen derselben Art aus demselben Ordner in den Papierkorb, bis nur noch diese Zahl übrig ist. Von den Sicherungen vor einem Update bleibt immer die letzte. Andere Dateien im Ordner bleiben unberührt.")
+                .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

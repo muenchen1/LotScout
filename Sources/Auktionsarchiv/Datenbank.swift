@@ -66,16 +66,29 @@ final class Datenbank {
         try? ausfuehren("ALTER TABLE ordner ADD COLUMN aufraeumen_schutz INTEGER")
         // Preis- und Mengenhistorie für Festpreis- und Sofortkaufangebote (15.11.2026, PreisMengenHistorie.swift)
         richtePreisMengenHistorieEin()
+        // Schemastand 2 (22.11.2026, Wunsch Nutzer): Zustand einheitlich Neu (1), Gebraucht (2), Ersatzteil (11) wie die eBay-Hauptgruppen.
+        // BayWotch-Codes, belegt durch Abruf laufender Artikel bei eBay: 4 = Neu: Sonstige (1500) -> Neu; 3 = Refurbished (2010/2020),
+        // 6 = Zertifiziert Refurbished (2000), 7 = vom Verkäufer generalüberholt (2500), 8 = Sehr gut (4000), 9 = Gut (5000),
+        // 10 = Akzeptabel (Vermutung, nicht geprüft: 6000) -> Gebraucht; 0 = ohne Angabe -> leer. Sicherung vorher (sichereVorUpdate).
+        if stand < 2 {
+            var n: Int64 = 0
+            _ = try? abfrage("SELECT count(*) FROM artikel WHERE condition IN (0,3,4,5,6,7,8,9,10)") { st in n = sqlite3_column_int64(st, 0) }
+            if n > 0 {
+                try ausfuehren("UPDATE artikel SET condition = CASE WHEN condition = 4 THEN 1 WHEN condition IN (3,5,6,7,8,9,10) THEN 2 ELSE NULL END WHERE condition IN (0,3,4,5,6,7,8,9,10)")
+                ereignis("Datenbank", "Zustand vereinheitlicht: \(n) Artikel mit alten BayWotch-Codes auf Neu, Gebraucht oder leer gesetzt")
+            }
+        }
         if stand < Datenbank.schemaVersion {
             try ausfuehren("PRAGMA user_version = \(Datenbank.schemaVersion)")
-            if stand > 0 || hatArtikel() { ereignis("Datenbank", "Schemastand von \(stand) auf \(Datenbank.schemaVersion) angehoben (nur ergänzt, keine Daten entfernt)") }
+            if stand > 0 || hatArtikel() { ereignis("Datenbank", "Schemastand von \(stand) auf \(Datenbank.schemaVersion) angehoben (Tabellen und Spalten nur ergänzt; gewollte Datenänderungen stehen als eigene Ereignisse)") }
         }
     }
 
     /// Schemastand dieser Programmfassung. REGEL (22.11.2026): Jede Schemaänderung ist eine reine Ergänzung (neue Tabelle,
     /// neue Spalte, neuer Index; idempotent, oben in init), nie Löschen oder Umbenennen. Mit jeder Ergänzung diese Zahl um 1 erhöhen.
     /// 1 = Stand 22.11.2026 (alle Ergänzungen bis aufraeumen_schutz, Preis- und Mengenhistorie, Preisgruppen-Währungen).
-    static let schemaVersion: Int32 = 1
+    /// 2 = 22.11.2026 abends: Zustand einmalig vereinheitlicht (BayWotch-Codes 3 bis 10 auf Neu oder Gebraucht, siehe init).
+    static let schemaVersion: Int32 = 2
 
     func schemaStand() -> Int32 {
         var v: Int32 = 0
@@ -97,6 +110,8 @@ final class Datenbank {
         do { try sichern(nach: ziel) }
         catch { throw Fehler("Vor dem Update konnte keine Sicherung angelegt werden (\(error.localizedDescription)). Die Datenbank wurde nicht verändert.") }
         ereignis("Datenbank", "Sicherung vor Update angelegt: \(ziel)")
+        let weg = SicherungsAufbewahrung.aufraeumen(ordner: ordner, art: .vorUpdate)
+        if !weg.isEmpty { ereignis("Datenbank", "Ältere Sicherungen vor Update in den Papierkorb: " + weg.joined(separator: ", ")) }
     }
     deinit { sqlite3_close(db) }
 

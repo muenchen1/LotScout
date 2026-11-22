@@ -3,6 +3,17 @@ import Foundation
 /// Prüflauf für die eBay-Filter der Suchmaske (Start mit Argument -filtertest; schreibt Ergebnis in Prototyp/Testdaten/filtertest_<Datum>.txt).
 /// Nutzt denselben Weg wie die Suche in der App (EbayClient.suche) und prüft die Treffer gegen das jeweilige Kriterium.
 enum FilterTest {
+    /// Diagnose 22.11.2026: GBP-Treffer außerhalb 10 bis 20 mit Kaufoption, Gebot, Sofortkauf, Versand
+    static func gbpAusserhalb(_ t: [Treffer]) -> String {
+        var r: [String] = []
+        for x in t where x.waehrung == "GBP" {
+            let w = Double(x.sofortE4 > 0 ? x.sofortE4 : x.gebotE4) / 10000
+            if w >= 10 && w <= 20 { continue }
+            let v = Double(x.versandE4 ?? -10000) / 10000
+            r.append("\(x.nummer) \(x.kaufoptionen) Gebot \(Double(x.gebotE4) / 10000) Sofort \(Double(x.sofortE4) / 10000) Versand \(v)")
+        }
+        return r.joined(separator: "; ")
+    }
     static func lauf(_ ebay: EbayClient) async {
         var zeilen: [String] = ["Filtertest " + Datenbank.jetzt]
         let f = DateFormatter(); f.timeZone = TimeZone(identifier: "Europe/Berlin"); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
@@ -43,7 +54,7 @@ enum FilterTest {
             ("NEU Max. Treffer 201", ["max_hits": "201"], { t in "Anzahl \(t.count) (erwartet höchstens 201), verschiedene Nummern \(Set(t.map(\.nummer)).count)" }),
             ("NEU eBay UK, Preis 10 bis 20 GBP", ["location": "3,0,77", "currency_id": "3", "price": "10,20"], { t in
                 let p = t.filter { $0.waehrung == "GBP" }.map { Double($0.sofortE4 > 0 ? $0.sofortE4 : $0.gebotE4) / 10000 }
-                return "Währungen: \(Dictionary(grouping: t, by: \.waehrung).mapValues(\.count).map { "\($0.key) \($0.value)" }.joined(separator: ", ")); GBP-Angebote im Bereich 10 bis 20: \(p.filter { $0 >= 10 && $0 <= 20 }.count) von \(p.count); min \(p.min() ?? 0), max \(p.max() ?? 0)" }),
+                return "Währungen: \(Dictionary(grouping: t, by: \.waehrung).mapValues(\.count).map { "\($0.key) \($0.value)" }.joined(separator: ", ")); GBP-Angebote im Bereich 10 bis 20: \(p.filter { $0 >= 10 && $0 <= 20 }.count) von \(p.count); min \(p.min() ?? 0), max \(p.max() ?? 0); außerhalb (Diagnose 22.11.2026): " + gbpAusserhalb(t) }),
             ("NEU eBay DE, Auktionen aus GB (Währung aus currentBidPrice)", ["location": "77,2,77", "buy_type": "1", "search_text1": "bang olufsen"], { t in
                 let gb = t.filter { $0.land == "GB" }
                 return "GB-Angebote \(gb.count): Währungen \(Dictionary(grouping: gb, by: \.waehrung).mapValues(\.count).map { "\($0.key) \($0.value)" }.joined(separator: ", ")); mit Kurs \(gb.filter { $0.kurs != nil }.count); Beispiel \(gb.first.map { "\($0.nummer) \(Double($0.gebotE4) / 10000) \($0.waehrung) Kurs \($0.kurs ?? 0)" } ?? "-")" }),

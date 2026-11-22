@@ -14,3 +14,12 @@ Erste öffentliche Fassung.
 - eBay-Zugang mit eigenem Schlüssel, gespeichert im macOS-Schlüsselbund
 - Erster Start legt eine leere Datenbank an (Vorgabe Dokumente/LotScout, Ort frei wählbar)
 - Updates behalten die Datenbank: Schemastand in der Datenbank, vor jedem Anheben automatische Sicherung
+- Wiederherstellen lehnt Sicherungen aus einer neueren LotScout-Fassung ab, bevor etwas ersetzt wird
+- Sicherungen aufbewahren: je Art nur die neuesten (Vorgabe 1, einstellbar), ältere in den Papierkorb; unfertige Gesamtsicherungen bleiben unberührt
+- Beim Beenden während einer Sicherung oder eines Abgleichs fragt LotScout nach, damit nichts abgebrochen wird
+- Zustand einheitlich Neu, Gebraucht, Ersatzteil (alle eBay-Zustände werden zugeordnet), auch in Suchtreffern
+- Preisfilter: Treffer außerhalb des Bereichs werden ausgeblendet (eBay liefert Auktionen knapp unter der Untergrenze)
+- Mehrere Artikel markiert: Details zeigen den zuletzt markierten Artikel
+- Erkennung des eBay-Platzhalterbilds über die Prüfsumme statt über die Bildgröße
+- Mengen bei Varianten (Artikelgruppen) werden über alle Varianten summiert
+- CSV-Export: Versand als Zahl, Selbstabholer als "nur Abholung"

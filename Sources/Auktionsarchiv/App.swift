@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import SQLite3
 import AppKit
@@ -270,6 +271,7 @@ final class AppZustand: ObservableObject {
                     let so = j["shippingOptions"] as? [[String: Any]] ?? []
                     z += " | Versandoptionen \(so.count): " + so.map { "\($0["shippingServiceCode"] ?? $0["type"] ?? "?") \(g($0["shippingCost"])) [\($0["shippingCostType"] ?? "")]" }.joined(separator: "; ")
                     if so.isEmpty { z += " keine; pickupOptions \(j["pickupOptions"] != nil ? "vorhanden" : "fehlen")" }
+                    z += " | Zustand \(j["conditionId"] ?? "-") \(j["condition"] ?? "-")"
                     // Ergänzung 22.11.2026: Verfügbarkeit und Mengen (Vergleich verkaufte Menge)
                     let va = (j["estimatedAvailabilities"] as? [[String: Any]]) ?? []
                     z += " | Verfügbarkeiten \(va.count): " + va.map { "verkauft \($0["estimatedSoldQuantity"] ?? "-"), verfügbar \($0["estimatedAvailableQuantity"] ?? "-"), Rest \($0["estimatedRemainingQuantity"] ?? "-"), Status \($0["estimatedAvailabilityStatus"] ?? "-")" }.joined(separator: "; ")
@@ -347,7 +349,7 @@ final class AppZustand: ObservableObject {
         // neue Dateien schreiben, ohne pics), meldet das Ergebnis und endet ohne Aufräumen beim Beenden.
         if let i = CommandLine.arguments.firstIndex(of: "-gesamtsicherungnach"), i + 1 < CommandLine.arguments.count, db != nil {
             let ziel = CommandLine.arguments[i + 1]
-            Task { do { let e = try await self.gesamtSichern(ziel: ziel, mitPics: false); print("GESAMTSICHERUNG OK: \(e.ordner)\n\(e.bericht)"); exit(0) }
+            Task { do { let e = try await self.gesamtSichern(ziel: ziel, mitPics: false); let weg = SicherungsAufbewahrung.aufraeumen(ordner: ziel, art: .gesamt); print("GESAMTSICHERUNG OK: \(e.ordner)\n\(e.bericht)" + (weg.isEmpty ? "" : "\nIn den Papierkorb: " + weg.joined(separator: ", "))); exit(0) }
                    catch { print("GESAMTSICHERUNG FEHLER: \(error.localizedDescription)"); exit(1) } }
         }
         // Prüfung der Wiederherstellung (22.11.2026): nur in einer Testkopie mit eigener Kennung, nie im Betrieb
@@ -550,7 +552,7 @@ final class AppZustand: ObservableObject {
                 Zeile(nummer: x.nummer, titel: x.titel, ende: x.ende ?? "", gebotE4: x.gebotE4, sofortE4: x.sofortE4,
                       waehrungId: waehrungen.first { $0.value.code == x.waehrung }?.key ?? -1, gebote: x.gebote, beobachtet: false,
                       bildURL: x.bildURL, verkaeufer: x.verkaeufer, versandE4: x.versandE4, beendet: false, kaufoptionen: x.kaufoptionen,
-                      gespeichertIn: nil, aktualisiert: nil, istTreffer: true)
+                      gespeichertIn: nil, aktualisiert: nil, istTreffer: true, zustand: x.zustandCode)
             }
             for i in treffer.indices where trefferDaten[treffer[i].nummer]?.nurAbholung == true { treffer[i].x.versandCode = -3 }
             markiereTreffer()
@@ -858,7 +860,7 @@ final class AppZustand: ObservableObject {
             Zeile(nummer: x.nummer, titel: x.titel, ende: x.ende ?? "", gebotE4: x.gebotE4, sofortE4: x.sofortE4,
                   waehrungId: waehrungen.first { $0.value.code == x.waehrung }?.key ?? -1, gebote: x.gebote, beobachtet: false,
                   bildURL: x.bildURL, verkaeufer: x.verkaeufer, versandE4: x.versandE4, beendet: x.beendet, kaufoptionen: x.kaufoptionen,
-                  gespeichertIn: nil, aktualisiert: nil, istTreffer: true)
+                  gespeichertIn: nil, aktualisiert: nil, istTreffer: true, zustand: x.zustandCode)
         }
         for i in treffer.indices where trefferDaten[treffer[i].nummer]?.nurAbholung == true { treffer[i].x.versandCode = -3 }
         // Handbuch Kap. 9: bei der Nummern Suche werden Artikel ignorierter Verkäufer gelistet, aber in den Ordner "Ignorieren" verschoben
@@ -1193,6 +1195,12 @@ struct AuktionsarchivApp: App {
                     Button("Alle Neu-gespeichert-Flags zurücksetzen") { zustand.neuFlagZuruecksetzen(alle: true) }
                 }
                 Divider()
+                // Aufräumen nach dem Abgleich (22.11.2026 vom Menü Datenbank hierher verschoben, Entscheidung Nutzer)
+                Section("Aufräumen (ganze Datenbank, ohne Ordner mit Schloss)") {
+                    Button("Beendete, nicht verkaufte Artikel nach Gelöschte Objekte …") { zustand.nichtVerkaufteMenue() }.disabled(zustand.laeuft)
+                    Button("Aufräumen: nicht verkaufte nach Gelöschte Objekte, verkaufte mit Preisgruppe in ihren Ordner …") { zustand.aufraeumenUndEinsortierenMenue() }.disabled(zustand.laeuft)
+                }
+                Divider()
                 Button("Mehrere Aufgaben ausführen …") { zustand.aufgabenVorgabe = nil; zustand.aufgabenOffen = true }.disabled(zustand.laeuft)
             }
             CommandMenu("Suche") {
@@ -1222,7 +1230,6 @@ struct AuktionsarchivApp: App {
                 Button("Datenbank komprimieren") { zustand.datenbankKomprimieren() }.disabled(zustand.laeuft)
                 Divider()
                 Button("Aufräumen wie beim Beenden …") { zustand.aufraeumOffen = true }
-                Button("Beendete, nicht verkaufte Artikel nach Gelöschte Objekte …") { zustand.nichtVerkaufteMenue() }.disabled(zustand.laeuft)
                 Divider()
                 Button("Bilder aus dem BayWotch-Ordner übernehmen …") { zustand.bilderUebernehmenMenue() }.disabled(zustand.laeuft)
             }
@@ -1232,11 +1239,13 @@ struct AuktionsarchivApp: App {
 }
 
 
-/// Erkennung des eBay-Platzhalters für nicht mehr vorhandene Bilder (22.11.2026): 80 x 80 Pixel, 1.359 Byte, bei allen
-/// geprüften alten Adressen identisch (SHA-1 beginnt mit 4dcb57651a75). Prüfung über Größe in Pixel und Byte.
+/// Erkennung des eBay-Platzhalters für nicht mehr vorhandene Bilder. Korrektur 22.11.2026 (Prüfbericht Codex): nicht mehr nach
+/// Größe (bis 80 x 80 Pixel und unter 2.000 Byte traf auch echte kleine Produktfotos, z. B. <Artikelnummer>.jpg 78 x 78), sondern
+/// nach dem genauen Inhalt: SHA-256 des Platzhalters (1.359 Byte, 80 x 80), geprüft an mehreren alten Adressen am 22.11.2026.
 enum EbayBild {
-    static func istPlatzhalter(_ daten: Data, _ bild: NSImage) -> Bool {
-        guard let rep = bild.representations.first else { return false }
-        return rep.pixelsWide <= 80 && rep.pixelsHigh <= 80 && daten.count < 2000
+    static let platzhalterSHA256: Set<String> = ["a567462f4edd496bdf5cd00da5bbde64131c283e3cf396bfd58c0fac26b13d9a"]
+    static func istPlatzhalter(_ daten: Data, _ bild: NSImage? = nil) -> Bool {
+        let h = SHA256.hash(data: daten).map { String(format: "%02x", $0) }.joined()
+        return platzhalterSHA256.contains(h)
     }
 }

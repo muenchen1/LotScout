@@ -267,7 +267,13 @@ enum StabTest {
                 // Unterordner unter "Meins verkauft" mit einem nicht verkauften Artikel aus einem ungeschützten Ordner
                 let unter = try db.neuerOrdner(name: "NV Testunterordner", ueberordner: schutz[2])
                 let nvBed = "COALESCE(finished,0)=1 AND NOT (COALESCE(quant_sold,0)>0 OR COALESCE(bid_count,0)>0)"
-                let einer = text(db, "SELECT article_no FROM artikel WHERE \(nvBed) AND COALESCE(ende_angenommen,0)=0 AND ordner_id NOT IN (1,2,\(schutz.map(String.init).joined(separator: ","))) LIMIT 1") ?? ""
+                var einer = text(db, "SELECT article_no FROM artikel WHERE \(nvBed) AND COALESCE(ende_angenommen,0)=0 AND ordner_id NOT IN (1,2,\(schutz.map(String.init).joined(separator: ","))) LIMIT 1") ?? ""
+                // Korrektur 22.11.2026: Hat die Kopie keinen solchen Artikel (Betrieb aufgeräumt), einen Testartikel anlegen
+                if einer.isEmpty {
+                    let frei = zahl(db, "SELECT MIN(id) FROM ordner WHERE id NOT IN (1,2,\(schutz.map(String.init).joined(separator: ",")))")
+                    try db.abfrage("INSERT INTO artikel (article_no, ordner_id, article_name, finished, quant_sold, bid_count, ende_angenommen) VALUES ('NV-TEST-1', ?, 'Stabtest NV', 1, 0, 0, 0)", [.int(frei)])
+                    einer = "NV-TEST-1"
+                }
                 _ = try db.verschiebe([einer], nach: unter)
                 z.neuLaden()
                 let geschuetzt = z.aufraeumGeschuetzt
@@ -460,6 +466,72 @@ enum StabTest {
             } catch { pruefe(false, "ND Abbruch: \(error.localizedDescription)") }
             try? FileManager.default.removeItem(atPath: NSTemporaryDirectory() + "lotscout_nd_\(ProcessInfo.processInfo.processIdentifier)")
 
+            // ---------- AE: Aufräumen und einsortieren (22.11.2026) ----------
+            print("== AE Aufräumen und einsortieren")
+            do {
+                var geschuetzt = Set<Int64>()
+                _ = try? db.abfrage("WITH RECURSIVE s(id) AS (SELECT id FROM ordner WHERE COALESCE(aufraeumen_schutz,0)=1 UNION SELECT o.id FROM ordner o JOIN s ON o.ueberordner_id=s.id) SELECT id FROM s") { st in geschuetzt.insert(sqlite3_column_int64(st, 0)) }
+                let schutzListe = geschuetzt.isEmpty ? "-1" : geschuetzt.map(String.init).joined(separator: ",")
+                let namen = Dictionary(uniqueKeysWithValues: ((try? db.ordner()) ?? []).map { ($0.id, $0.name) })
+                let gesamt0 = zahl(db, "SELECT count(*) FROM artikel")
+                let schutz0 = zahl(db, "SELECT count(*) FROM artikel WHERE ordner_id IN (\(schutzListe))")
+                let prot0 = zahl(db, "SELECT count(*) FROM aenderungsprotokoll WHERE feld='ordner'")
+                let nv = try db.nichtVerkaufteVorschau(ausgenommen: geschuetzt), es = try db.einsortierenVorschau(ausgenommen: geschuetzt)
+                let n1 = nv.jeOrdner.reduce(0) { $0 + $1.1 }, n2 = es.jeZiel.reduce(0) { $0 + $1.1 }
+                let soll2 = zahl(db, """
+                    SELECT count(*) FROM artikel a JOIN artikelgruppe g ON g.id=a.artikelgruppe_id WHERE a.ordner_id NOT IN (1,2,\(schutzListe))
+                    AND COALESCE(a.finished,0)=1 AND (COALESCE(a.quant_sold,0)>0 OR COALESCE(a.bid_count,0)>0) AND COALESCE(a.ende_angenommen,0)=0
+                    AND (SELECT MIN(o.id) FROM ordner o WHERE o.name=g.name) IS NOT NULL AND a.ordner_id<>(SELECT MIN(o.id) FROM ordner o WHERE o.name=g.name)
+                    """)
+                pruefe(Int64(n2) == soll2, "AE1 Vorschau Einsortieren gleich Gegenabfrage: \(n2) Artikel in \(es.jeZiel.count) Ordner, ohne Ordner \(es.ohneOrdner.count) Preisgruppen")
+                let m1 = try db.verschiebeNichtVerkaufte(ausgenommen: geschuetzt, ordnerNamen: namen)
+                let m2 = try db.verschiebeVerkaufteInGruppenordner(ausgenommen: geschuetzt, ordnerNamen: namen)
+                let nachNv = try db.nichtVerkaufteVorschau(ausgenommen: geschuetzt).jeOrdner.count, nachEs = try db.einsortierenVorschau(ausgenommen: geschuetzt).jeZiel.count
+                pruefe(m1 == n1 && m2 == n2 && nachNv == 0 && nachEs == 0, "AE2 ausgeführt: \(m1) nach Gelöschte Objekte, \(m2) einsortiert; danach nichts mehr offen")
+                pruefe(zahl(db, "SELECT count(*) FROM artikel") == gesamt0 && zahl(db, "SELECT count(*) FROM artikel WHERE ordner_id IN (\(schutzListe))") >= schutz0,
+                       "AE3 keine Artikel verloren (\(gesamt0)), Ordner mit Schloss nicht geleert (vorher \(schutz0))")
+                pruefe(zahl(db, "SELECT count(*) FROM aenderungsprotokoll WHERE feld='ordner'") - prot0 == Int64(m2), "AE4 jedes Einsortieren im Änderungsprotokoll")
+                let zweimal = try db.verschiebeVerkaufteInGruppenordner(ausgenommen: geschuetzt, ordnerNamen: namen)
+                pruefe(zweimal == 0, "AE5 zweiter Lauf verschiebt nichts mehr")
+            } catch { pruefe(false, "AE Abbruch: \(error.localizedDescription)") }
+
+            // ---------- SA: alte Sicherungen aufräumen (22.11.2026) ----------
+            print("== SA Sicherungen aufbewahren")
+            do {
+                let fm = FileManager.default
+                let o = NSTemporaryDirectory() + "lotscout_sa_\(ProcessInfo.processInfo.processIdentifier)"
+                try fm.createDirectory(atPath: o, withIntermediateDirectories: true)
+                func lege(_ name: String, _ tageAlt: Double, ordner: Bool = false) throws {
+                    let p = o + "/" + name
+                    if ordner { try fm.createDirectory(atPath: p, withIntermediateDirectories: true); try Data([1]).write(to: URL(fileURLWithPath: p + "/" + Gesamtsicherung.inhaltDatei)) } else { try Data([1]).write(to: URL(fileURLWithPath: p)) }
+                    let d = Date().addingTimeInterval(-tageAlt * 86400)
+                    try fm.setAttributes([.creationDate: d, .modificationDate: d], ofItemAtPath: p)
+                }
+                try lege("LotScout_Sicherung_alt1.sqlite", 3); try lege("LotScout_Sicherung_alt2.sqlite", 2); try lege("LotScout_Sicherung_neu.sqlite", 0)
+                try lege("LotScout_Gesamtsicherung_alt", 5, ordner: true); try lege("LotScout_Gesamtsicherung_neu", 0, ordner: true)
+                try lege("LotScout_vor_Update_alt.sqlite", 4); try lege("LotScout_vor_Update_neu.sqlite", 0)
+                try lege("Eigene_Notiz.sqlite", 9); try lege("LotScout_Sicherung_falsche_Endung.txt", 9)
+                let w1 = SicherungsAufbewahrung.aufraeumen(ordner: o, art: .datenbank, behalten: 1, papierkorb: false)
+                let w2 = SicherungsAufbewahrung.aufraeumen(ordner: o, art: .gesamt, behalten: 1, papierkorb: false)
+                let w3 = SicherungsAufbewahrung.aufraeumen(ordner: o, art: .vorUpdate, papierkorb: false)
+                let rest = Set((try? fm.contentsOfDirectory(atPath: o)) ?? [])
+                pruefe(Set(w1) == ["LotScout_Sicherung_alt1.sqlite", "LotScout_Sicherung_alt2.sqlite"] && Set(w2) == ["LotScout_Gesamtsicherung_alt"] && w3 == ["LotScout_vor_Update_alt.sqlite"],
+                       "SA1 je Art nur die neueste behalten: weg \(w1.count + w2.count + w3.count)")
+                pruefe(rest == ["LotScout_Sicherung_neu.sqlite", "LotScout_Gesamtsicherung_neu", "LotScout_vor_Update_neu.sqlite", "Eigene_Notiz.sqlite", "LotScout_Sicherung_falsche_Endung.txt"],
+                       "SA2 neueste und fremde Dateien bleiben: \(rest.sorted().joined(separator: ", "))")
+                try lege("LotScout_Sicherung_mitte.sqlite", 1)
+                let w4 = SicherungsAufbewahrung.aufraeumen(ordner: o, art: .datenbank, behalten: 2, papierkorb: false)
+                pruefe(w4.isEmpty, "SA3 Einstellung 2: zwei Datenbanksicherungen bleiben")
+                // SA4: unfertige neuere Gesamtsicherung (ohne Inhalt.txt) zählt nicht; die fertige bleibt, die unfertige wird nicht angefasst
+                let unfertig = o + "/LotScout_Gesamtsicherung_unfertig"
+                try fm.createDirectory(atPath: unfertig, withIntermediateDirectories: true)
+                try Data([1]).write(to: URL(fileURLWithPath: unfertig + "/Datenbank.sqlite"))
+                let w5 = SicherungsAufbewahrung.aufraeumen(ordner: o, art: .gesamt, behalten: 1, papierkorb: false)
+                pruefe(w5.isEmpty && fm.fileExists(atPath: o + "/LotScout_Gesamtsicherung_neu") && fm.fileExists(atPath: unfertig),
+                       "SA4 unfertige Gesamtsicherung zählt nicht: fertige bleibt, unfertige unberührt (weg: \(w5))")
+                try? fm.removeItem(atPath: o)
+            } catch { pruefe(false, "SA Abbruch: \(error.localizedDescription)") }
+
             // ---------- SV: Datenbank bei Updates behalten (22.11.2026) ----------
             print("== SV Schemastand und Update")
             let svOrdner = NSTemporaryDirectory() + "lotscout_sv_\(ProcessInfo.processInfo.processIdentifier)"
@@ -491,6 +563,33 @@ enum StabTest {
             } catch { pruefe(false, "SV Abbruch: \(error.localizedDescription)") }
             try? FileManager.default.removeItem(atPath: svOrdner)
 
+            // ---------- ZU: Zustand einheitlich (22.11.2026 abends) ----------
+            print("== ZU Zustand")
+            pruefe(EbayClient.zustandCode("1000") == 1 && EbayClient.zustandCode("1500") == 1 && EbayClient.zustandCode("2010") == 2
+                   && EbayClient.zustandCode("3000") == 2 && EbayClient.zustandCode("5000") == 2 && EbayClient.zustandCode("7000") == 11
+                   && EbayClient.zustandCode(nil) == nil, "ZU1 eBay conditionId: 1000/1500 Neu, 2010/3000/5000 Gebraucht, 7000 Ersatzteil, fehlend leer")
+            let zuOrdner = NSTemporaryDirectory() + "lotscout_zu_\(ProcessInfo.processInfo.processIdentifier)"
+            do {
+                let zuPfad = zuOrdner + "/zu.sqlite"
+                try NeueDatenbank.anlegen(zuPfad)
+                do {
+                    let d = try Datenbank(pfad: zuPfad)
+                    for (i, c) in [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11].enumerated() {
+                        try d.ausfuehren("INSERT INTO artikel (article_no, ordner_id, article_name, condition) VALUES ('ZU-\(i)', 1, 'Test', \(c))")
+                    }
+                    try d.ausfuehren("PRAGMA user_version = 1")
+                }
+                let d = try Datenbank(pfad: zuPfad)
+                var w: [String: String] = [:]
+                _ = try? d.abfrage("SELECT article_no, COALESCE(CAST(condition AS TEXT),'leer') FROM artikel") { st in w[Datenbank.text(st, 0) ?? ""] = Datenbank.text(st, 1) }
+                let soll = ["ZU-0": "leer", "ZU-1": "1", "ZU-2": "2", "ZU-3": "2", "ZU-4": "1", "ZU-5": "2", "ZU-6": "2", "ZU-7": "2", "ZU-8": "2", "ZU-9": "2", "ZU-10": "11"]
+                pruefe(w == soll, "ZU2 alte Codes vereinheitlicht (0 leer, 4 Neu, 3/6/7/8/9/10 Gebraucht, 1/2/11 bleiben): \(w == soll ? "ja" : "\(w)")")
+                pruefe(d.schemaStand() == 2, "ZU3 Schemastand 2")
+                pruefe(zahl(db, "SELECT count(*) FROM artikel WHERE condition IS NOT NULL AND condition NOT IN (1,2,11)") == 0,
+                       "ZU4 Prüfkopie: nur noch Neu, Gebraucht, Ersatzteil oder leer")
+            } catch { pruefe(false, "ZU Abbruch: \(error.localizedDescription)") }
+            try? FileManager.default.removeItem(atPath: zuOrdner)
+
             // ---------- TR, EX: Transaktionen und CSV-Export (22.11.2026) ----------
             print("== TR Transaktionen, EX Export")
             let trNr = text(db, "SELECT article_no FROM transaktion GROUP BY article_no ORDER BY COUNT(*) DESC LIMIT 1") ?? ""
@@ -511,6 +610,10 @@ enum StabTest {
                 try CSVExport.schreiben(csv, nach: URL(fileURLWithPath: datei))
                 let d = try Data(contentsOf: URL(fileURLWithPath: datei)); try? FileManager.default.removeItem(atPath: datei)
                 pruefe(d.prefix(3) == Data([0xEF, 0xBB, 0xBF]) && String(data: d.dropFirst(3), encoding: .utf8) == csv, "EX4 Datei mit UTF-8-BOM, Inhalt gleich")
+                if let vs = ArtikelListe.spalten(waehrungen: [:]).first(where: { $0.id == "versand" }), let zeile = (try? db.artikel(wo: "a.article_no=(SELECT article_no FROM artikel WHERE shipping_cost=0 AND COALESCE(shipping_to,0)<>-3 LIMIT 1)", ordnerNamen: [:]))?.first {
+                    let w = CSVExport.wert(vs, zeile, nummerAlsText: true)
+                    pruefe(!w.contains("📦") && !w.contains("🚗"), "EX5 Versand ohne Symbol: \(w)")
+                }
             } else { pruefe(false, "EX2 Testartikel \(trNr) nicht lesbar") }
 
             // ---------- VG, BP: Varianten-Mengen und eBay-Bildplatzhalter (22.11.2026) ----------
@@ -530,10 +633,17 @@ enum StabTest {
                 return (d, NSImage(data: d)!)
             }
             let klein = jpeg(80, 80), gross = jpeg(400, 300)
-            pruefe(EbayBild.istPlatzhalter(klein.0, klein.1), "BP1 80 x 80 Pixel unter 2.000 Byte gilt als Platzhalter (\(klein.0.count) Byte)")
+            pruefe(!EbayBild.istPlatzhalter(klein.0, klein.1), "BP1 beliebiges Bild 80 x 80 unter 2.000 Byte ist kein Platzhalter (\(klein.0.count) Byte)")
             pruefe(!EbayBild.istPlatzhalter(gross.0, gross.1), "BP2 400 x 300 Pixel ist kein Platzhalter")
-            if let echt = FileManager.default.contents(atPath: "/tmp/rb/platzhalter_ebay.jpg"), let b = NSImage(data: echt) {
-                pruefe(EbayBild.istPlatzhalter(echt, b), "BP3 echter eBay-Platzhalter (\(echt.count) Byte) wird erkannt")
+            // Optionale Prüfdateien (Startargument -bildprobe <Ordner>): platzhalter.jpg und echte kleine Fotos *.jpg
+            if let i = CommandLine.arguments.firstIndex(of: "-bildprobe"), i + 1 < CommandLine.arguments.count {
+                let ordner = CommandLine.arguments[i + 1]
+                let dateien = ((try? FileManager.default.contentsOfDirectory(atPath: ordner)) ?? []).filter { $0.hasSuffix(".jpg") }.sorted()
+                for d in dateien {
+                    guard let daten = FileManager.default.contents(atPath: ordner + "/" + d) else { continue }
+                    let soll = d.hasPrefix("platzhalter")
+                    pruefe(EbayBild.istPlatzhalter(daten) == soll, "BP3 \(d) (\(daten.count) Byte): Soll \(soll ? "Platzhalter" : "echtes Bild"), Ist \(EbayBild.istPlatzhalter(daten) ? "Platzhalter" : "echtes Bild")")
+                }
             }
 
             // ---------- A: Teilliste bei "nur neu eingestellte" ----------

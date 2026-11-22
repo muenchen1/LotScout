@@ -21,6 +21,10 @@ enum CSVExport {
         case "status": return statusText(a)
         case "bild": return a.bildURL ?? ""
         case "nummer": return nummerAlsText ? "=\"\(a.nummer)\"" : a.nummer
+        // Korrektur 22.11.2026 (Probe des Nutzers in Excel): Versand ohne Symbole, damit Excel eine Zahl erkennt (vorher "📦 0,00")
+        case "versand":
+            if a.x.versandCode == -3 { return "nur Abholung" }
+            return s.text(a).replacingOccurrences(of: "📦 ", with: "")
         default: return s.text(a)
         }
     }

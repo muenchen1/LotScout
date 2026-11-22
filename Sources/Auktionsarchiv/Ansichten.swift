@@ -89,6 +89,13 @@ struct OrdnerListe: View {
                 .help("Neue Artikel hinzufügen: gespeicherte eBay-Suchmaske des Ordners ausführen und neue Treffer im Ordner speichern (cmd-U)")
                 .disabled(z.laeuft || !(z.gewaehltesOrdnerObjekt?.hatSuche ?? false))
             Button { z.ordnerDialog = .neu(z.gewaehlterOrdner) } label: { Label("Neuer Ordner", systemImage: "folder.badge.plus") }.help(z.neuerOrdnerHinweis)
+            // Wunsch Nutzer 22.11.2026: Alles abgleichen für alle Ordner (mit Dialog davor) und Aufräumen
+            Button { z.aufgabenVorgabe = 0; z.aufgabenOffen = true } label: { Label("Alles abgleichen, alle Ordner", systemImage: "arrow.triangle.2.circlepath") }
+                .help("Alles abgleichen in der ganzen Datenbank: überfällige, laufende, unvollständige Artikel und fehlende Bilder (Dialog mit Zahlen vor dem Start)")
+                .disabled(z.laeuft)
+            Button { z.aufraeumenUndEinsortierenMenue() } label: { Label("Aufräumen", systemImage: "archivebox") }
+                .help("Aufräumen: beendete, nicht verkaufte Artikel nach Gelöschte Objekte, beendete, verkaufte Artikel mit Preisgruppe in den Ordner ihrer Preisgruppe (Vorschau vor dem Ausführen)")
+                .disabled(z.laeuft)
         }
         .sheet(item: $z.ordnerDialog) { d in NamensDialog(dialog: d) { name in
             switch d { case .neu(let p): z.neuerOrdner(name, unter: p); case .umbenennen(let o): z.umbenennen(o.id, name) }
@@ -579,9 +586,10 @@ struct NummernSucheAnsicht: View {
             HStack(alignment: .top) {
                 TextEditor(text: $z.nummernText).font(.system(.body, design: .monospaced)).focused($nummernFokus).frame(height: 90).eingabeFlaeche(fokus: nummernFokus)
                 VStack(alignment: .leading, spacing: 6) {
-                    Button { Task { await z.sucheNummernEbay() } } label: { Label("Suche bei eBay", systemImage: "globe") }.disabled(erfasst.isEmpty || z.laeuft).help("Die erfassten Artikelnummern bei eBay abrufen")
-                    Button { z.sucheNummernLokal() } label: { Label("Suche lokal", systemImage: "magnifyingglass") }.disabled(erfasst.isEmpty).help("Die erfassten Artikelnummern in der eigenen Datenbank suchen")
+                    Button { Task { await z.sucheNummernEbay() } } label: { Label("Suche bei eBay", systemImage: "globe").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large).disabled(erfasst.isEmpty || z.laeuft).help("Die erfassten Artikelnummern bei eBay abrufen")
+                    Button { z.sucheNummernLokal() } label: { Label("Suche lokal", systemImage: "magnifyingglass").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large).disabled(erfasst.isEmpty).help("Die erfassten Artikelnummern in der eigenen Datenbank suchen")
                     Button("Text leeren") { z.nummernText = "" }
+                    // Suchknöpfe blau wie eBay Suche, Lokale Suche, Preisgruppen (Wunsch Nutzer 22.11.2026); kein Standardknopf, damit Return im Textfeld eine neue Zeile bleibt
                 }.frame(width: 150)
             }
             Text("Bei Eingabe mehrerer Artikelnummern werden alle nicht-numerischen Zeichen als Trennzeichen erkannt. Doppelte Artikelnummern werden ignoriert. Es ist auch möglich, komplette HTML-Quelltexte von eBay-Seiten einzufügen.").font(.caption).foregroundColor(.secondary)

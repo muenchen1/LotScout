@@ -177,7 +177,7 @@ struct Zeile: Identifiable, Hashable {
     /// BayWotch-Zustandscodes: 1 Neu, 2 Gebraucht, 11 Als Ersatzteil (abgeleitet aus Bild 049 und gleichnamigen Artikeln);
     /// übrige Codes nicht belegt, daher als Zahl angezeigt.
     var zustandText: String {
-        switch zustand { case nil, 0: return ""; case 1: return "Neu"; case 2: return "Gebraucht"; case 11: return "Als Ersatzteil"; case let c?: return "Code \(c)" }
+        switch zustand { case nil, 0: return ""; case 1: return "Neu"; case 2: return "Gebraucht"; case 11: return "Ersatzteil"; case let c?: return "Code \(c)" }
     }
 
     var aktuellE4: Int64 { gebotE4 > 0 ? gebotE4 : sofortE4 }

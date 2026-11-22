@@ -119,6 +119,14 @@ final class EbayClient {
     /// Für Abrufe außerhalb der Browse API (z. B. Taxonomy API in KategorieAuswahl.swift)
     func rohHolen(_ url: URL, aufruf: String) async throws -> (Int, [String: Any]) { try await holen(url, aufruf: aufruf) }
 
+    /// Zustand einheitlich wie die eBay-Hauptgruppen (Wunsch Nutzer 22.11.2026): 1 Neu, 2 Gebraucht, 11 Ersatzteil.
+    /// conditionId laut eBay: 1000 Neu, 1500 Neu: Sonstige, 1750 Neu mit Fehlern -> Neu; 2000 bis 6000 (Refurbished, generalüberholt,
+    /// Gebraucht, Sehr gut, Gut, Akzeptabel) -> Gebraucht; 7000 Als Ersatzteil/defekt -> Ersatzteil. Unbekannt oder fehlend -> nil.
+    static func zustandCode(_ conditionId: String?) -> Int? {
+        guard let s = conditionId, let n = Int(s) else { return nil }
+        switch n { case 1000..<2000: return 1; case 2000..<7000: return 2; case 7000: return 11; default: return nil }
+    }
+
     /// Suche mit den Werten einer BayWotch-Suchmaske. Liefert bis zu `maximal` Treffer, sortiert nach Ende.
     /// Filter laut eBay-Liste der Suchfilter (developer.ebay.com/api-docs/buy/static/ref-buy-browse-filters.html, geprüft 10.11.2026).
     /// abgebrochen: wird nach jeder Seite gefragt (Stop, 15.11.2026 Prüfbericht Codex Abend); bei true endet die Suche mit Fehler,
@@ -223,6 +231,19 @@ final class EbayClient {
             let vorher = alle.count
             alle = alle.filter { $0.waehrung == waehrungCode }
             if vorher > alle.count { hinweise.append("Währung \(waehrungCode): \(vorher - alle.count) Treffer in anderer Währung ausgeblendet (eBay bietet keinen Währungsfilter).") }
+        }
+        // Preisbereich nachprüfen (22.11.2026, Abnahmepunkt 5): eBay liefert beim Preisfilter auch Auktionen, deren aktuelles Gebot knapp
+        // unter der Untergrenze liegt (Filtertest 22.11.2026: 11 von 53 GBP-Treffern mit Gebot 8,64 bis 9,99 bei 10 bis 20 GBP).
+        // Ausgeblendet wird nur ein Treffer in der Filterwährung, bei dem weder Gebot noch Sofortkaufpreis im Bereich liegt.
+        if m.preisMin > 0 || m.preisMax > 0 {
+            let lo = m.preisMin > 0 ? Int64((m.preisMin * 10000).rounded()) : Int64.min, hi = m.preisMax > 0 ? Int64((m.preisMax * 10000).rounded()) : Int64.max
+            func imBereich(_ w: Int64) -> Bool { w > 0 && w >= lo && w <= hi }
+            let vorher = alle.count
+            alle = alle.filter { $0.waehrung != waehrungCode || imBereich(Int64($0.gebotE4)) || imBereich(Int64($0.sofortE4)) || ($0.gebotE4 <= 0 && $0.sofortE4 <= 0) }
+            if vorher > alle.count {
+                let zahlText = { (d: Double) -> String in let f = NumberFormatter(); f.locale = Locale(identifier: "de_DE"); f.minimumFractionDigits = 0; f.maximumFractionDigits = 2; return f.string(from: NSNumber(value: d)) ?? String(d) }
+                let bereich = m.preisMin > 0 && m.preisMax > 0 ? "\(zahlText(m.preisMin)) bis \(zahlText(m.preisMax))" : (m.preisMin > 0 ? "ab \(zahlText(m.preisMin))" : "bis \(zahlText(m.preisMax))")
+                hinweise.append("Preis \(bereich) \(waehrungCode): \(vorher - alle.count) Treffer außerhalb des Bereichs ausgeblendet (eBay liefert sie trotz Preisfilter).") }
         }
         return (alle, hinweise)
     }
@@ -363,7 +384,7 @@ final class EbayClient {
         t.kategoriePfad = j["categoryPath"] as? String
         t.verkaeuferProzent = (seller?["feedbackPercentage"] as? String).flatMap { Double($0) } ?? (seller?["feedbackPercentage"] as? Double)
         t.posten = j["lotSize"] as? Int
-        t.zustandCode = ["1000": 1, "3000": 2, "7000": 11][j["conditionId"] as? String ?? ""]
+        t.zustandCode = EbayClient.zustandCode(j["conditionId"] as? String)
         // Versandziel (nur beim Einzelabruf getItem): shipToLocations.regionIncluded, z. B. "Deutschland" oder "Europäische Union"
         let ziele = ((j["shipToLocations"] as? [String: Any])?["regionIncluded"] as? [[String: Any]])?.compactMap { $0["regionName"] as? String } ?? []
         if !ziele.isEmpty { t.versandNach = ziele.joined(separator: ", ") }

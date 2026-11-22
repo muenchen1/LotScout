@@ -114,7 +114,12 @@ extension AppZustand {
     var aktuelleOrdnerIds: [Int64]? { gewaehlterOrdner.map { mitUnterordnern ? unterordner($0) : [$0] } }
 
     func alleMarkieren() {
-        auswahl = Set(aktuelleListe.map(\.nummer))
+        // Details bei Mehrfachauswahl (Prüfbericht Codex 22.11.2026 Abend): Die Details zeigen den zuletzt markierten Artikel.
+        // War vorher einer markiert, bleibt er es; sonst der erste Artikel der Liste.
+        let vorher = auswahl.count == 1 ? auswahl.first : zuletztMarkiert
+        let liste = aktuelleListe.map(\.nummer)
+        zuletztMarkiert = vorher.flatMap { liste.contains($0) ? $0 : nil } ?? liste.first
+        auswahl = Set(liste)
         status = "\(auswahl.count) Artikel markiert"
     }
 

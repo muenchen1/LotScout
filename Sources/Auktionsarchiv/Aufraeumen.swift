@@ -208,6 +208,9 @@ struct EinstellungenAnsicht: View {
             Text("Speicherorte").font(.headline)
             SpeicherorteAnsicht().environmentObject(z)
             Divider().padding(.vertical, 4)
+            Text("Sicherungen aufbewahren").font(.headline)
+            SicherungsAufbewahrungAnsicht()
+            Divider().padding(.vertical, 4)
             Text("eBay-Zugang").font(.headline)
             EbayZugangAnsicht().environmentObject(z)
             Divider().padding(.vertical, 4)
@@ -232,6 +235,23 @@ struct EinstellungenAnsicht: View {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var zustand: AppZustand?
+    /// Beenden während eines laufenden Vorgangs (z. B. Gesamtsicherung, Abgleich): erst nachfragen (22.11.2026, Gesamtsicherung
+    /// wurde um 22:15 durch Beenden abgebrochen).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let z = zustand, z.laeuft, !AppZustand.neustartOhneAufraeumen else { return .terminateNow }
+        let a = NSAlert(); a.alertStyle = .warning
+        // Wunsch Nutzer 22.11.2026: Läuft eine Sicherung, muss beim Schließen ein deutlicher Hinweis kommen, dass jetzt nicht beendet werden kann.
+        let sicherung = z.status.hasPrefix("Gesamtsicherung") || z.status.hasPrefix("Datenbank wird gesichert")
+        if sicherung {
+            a.messageText = "Die Sicherung läuft noch. Bitte jetzt nicht beenden."
+            a.informativeText = "Wenn Sie LotScout jetzt schließen, wird der Sicherungslauf abgebrochen und die Sicherung bleibt unvollständig (sie kann dann nicht wiederhergestellt werden). LotScout meldet, wenn die Sicherung fertig ist.\n\nStand: \(z.status)"
+        } else {
+            a.messageText = "Ein Vorgang läuft noch"
+            a.informativeText = "LotScout arbeitet noch (z. B. Abgleich). Beim Beenden wird der Vorgang abgebrochen.\n\nStand: \(z.status)"
+        }
+        a.addButton(withTitle: "Weiterlaufen lassen"); a.addButton(withTitle: sicherung ? "Trotzdem beenden (Sicherung geht verloren)" : "Trotzdem beenden")
+        return a.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
     func applicationWillTerminate(_ notification: Notification) {
         guard UserDefaults.standard.bool(forKey: AufraeumOptionen.schluesselBeenden), !AppZustand.neustartOhneAufraeumen else { return }
         zustand?.aufraeumen(AufraeumOptionen.laden(), beimBeenden: true)

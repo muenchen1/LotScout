@@ -86,7 +86,7 @@ enum SuchListen {
     static let ortISO: [Int: String] = [1: "DE", 2: "AT", 3: "CH"]
     static let ortSeite: [Int: Int64] = [1: 77, 2: 16, 3: 193]
     static let ende: [(Int, String)] = [(0, "Alle"), (1, "in 1 Stunde"), (3, "in 3 Stunden"), (24, "in 24 Stunden"), (72, "in 3 Tagen"), (168, "in 7 Tagen")]
-    static let zustand: [(Int, String)] = [(0, "Alle"), (1, "Neu"), (2, "Gebraucht"), (11, "Als Ersatzteil")]
+    static let zustand: [(Int, String)] = [(0, "Alle"), (1, "Neu"), (2, "Gebraucht"), (11, "Ersatzteil")]
     static let verkaeufertyp: [(Int, String)] = [(0, "Alle"), (1, "Privat"), (2, "Gewerblich")]
     static let auktionstyp: [(Int, String)] = [(0, "Alle"), (1, "Auktion"), (2, "Sofortkauf"), (3, "Preisvorschlag")]
     static let reihenfolge: [(Int, String)] = [(0, "Bald Endende zuerst"), (1, "Neu eingestellt zuerst"), (2, "Preis aufsteigend"), (3, "Preis absteigend")]

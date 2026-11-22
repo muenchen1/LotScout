@@ -331,8 +331,10 @@ extension AppZustand {
             defer { laeuft = false }
             do {
                 let e = try await gesamtSichern(ziel: url.path, mitPics: w == .alertSecondButtonReturn)
-                status = "Gesamtsicherung fertig: \((e.ordner as NSString).lastPathComponent)"
-                let b = NSAlert(); b.messageText = "Gesamtsicherung fertig"; b.informativeText = e.bericht; b.runModal()
+                let weg = SicherungsAufbewahrung.aufraeumen(ordner: url.path, art: .gesamt)
+                if !weg.isEmpty { db?.ereignis("Info", "Ältere Gesamtsicherungen in den Papierkorb: " + weg.joined(separator: ", ")) }
+                status = "Gesamtsicherung fertig: \((e.ordner as NSString).lastPathComponent)" + (weg.isEmpty ? "" : ", \(weg.count) ältere in den Papierkorb")
+                let b = NSAlert(); b.messageText = "Gesamtsicherung fertig"; b.informativeText = e.bericht + (weg.isEmpty ? "" : "\n\nÄltere Gesamtsicherungen in den Papierkorb gelegt: " + weg.joined(separator: ", ")); b.runModal()
             } catch { fehler = error.localizedDescription; status = "" }
         }
     }
