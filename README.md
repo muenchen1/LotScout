@@ -42,15 +42,36 @@ eBay erlaubt nicht, Entwicklerschlüssel weiterzugeben. Jeder Nutzer braucht des
 
 1. Auf [developer.ebay.com](https://developer.ebay.com) ein Entwicklerkonto anlegen (getrennt vom normalen eBay-Konto; die Freischaltung kann etwa einen Tag dauern).
 2. Unter **Application Keys** einen Anwendungsnamen eingeben und bei **Production** ein Keyset erzeugen. Sie erhalten App ID, Dev ID und Cert ID.
-3. Bevor der Production-Schlüssel funktioniert, verlangt eBay eine Einstellung zu **Marketplace Account Deletion** (Meldungen über gelöschte eBay-Konten):
-   - **Weg A, abonnieren:** Sie betreiben einen kleinen Empfangsdienst mit eigener Adresse und Prüfzeichen (Verification Token). Eine Vorlage folgt in einer späteren Fassung.
-   - **Weg B, Ausnahme:** Im Entwicklerportal eine Ausnahme beantragen. Wählen Sie nur einen Grund, der auf Ihre Nutzung tatsächlich zutrifft; LotScout speichert Angebotsdaten mit Verkäufernamen lokal.
-   Die Entscheidung und Verantwortung liegt bei Ihnen. Quelle: [eBay, Marketplace Account Deletion](https://developer.ebay.com/develop/guides/sell/marketplace-user-account-deletion).
+3. Bevor der Production-Schlüssel funktioniert, verlangt eBay eine Einstellung zu **Marketplace Account Deletion**. Das ist der aufwendigste Schritt; Einzelheiten im nächsten Abschnitt.
 4. In LotScout **LotScout > Einstellungen …**, Bereich **eBay-Zugang**: **App ID (Client ID)** und **Cert ID (Client Secret)** eintragen und **Prüfen und speichern** wählen. Fehlt der Schlüssel, öffnet LotScout diesen Dialog auch selbst, sobald Sie eine eBay-Funktion nutzen.
 
 Der Schlüssel wird nur im macOS-Schlüsselbund gespeichert, nicht in den Einstellungen und nicht in der Datenbank. Er ist deshalb nicht Teil der Gesamtsicherung; auf einem anderen Mac tragen Sie ihn einmal neu ein.
 
 **Bitte posten Sie Ihre Schlüssel nie in Issues, Screenshots oder Protokollen.**
+
+## Die eBay-Pflicht "Marketplace Account Deletion" (ehrlich erklärt)
+
+Dieser Schritt hat mit LotScout selbst nichts zu tun, er ist eine Vorgabe von eBay für **jeden** Production-Schlüssel. Er ist für jemanden, der einfach nur seine Artikel verwalten will, leider der komplizierteste Teil.
+
+**Worum es geht:** Wenn ein eBay-Mitglied sein Konto löscht, informiert eBay alle Entwickler, damit diese gespeicherte Daten des Mitglieds löschen können. Dafür muss jeder Entwickler eine Empfangsstelle angeben. Solange das nicht geregelt ist, schaltet eBay den Schlüssel nicht frei.
+
+**Eine E-Mail-Adresse reicht nicht.** eBay verlangt eine Internetadresse mit https, unter der rund um die Uhr ein kleines Programm (ein "Empfangsdienst") läuft. Dieses Programm muss
+- eine Prüfanfrage von eBay sofort mit einem berechneten Prüfwert beantworten (aus einem Prüfcode, einem selbst gewählten Kennwort mit 32 bis 80 Zeichen und der eigenen Adresse),
+- jede Löschmeldung sofort bestätigen.
+
+Die E-Mail-Adresse, die eBay zusätzlich abfragt, dient nur als Warnadresse, falls der Empfangsdienst nicht erreichbar ist. Ist er länger nicht erreichbar, schickt eBay die Meldungen erneut und nach 24 Stunden eine Warnung; wird das nicht innerhalb von 30 Tagen behoben, kann eBay den Zugang zu den Entwicklerwerkzeugen oder zur Schnittstelle einschränken. Quelle: [eBay, Marketplace Account Deletion](https://developer.ebay.com/develop/guides/sell/marketplace-user-account-deletion).
+
+**Ihre zwei Möglichkeiten:**
+
+| | Weg A: eigener Empfangsdienst | Weg B: Ausnahme beantragen |
+|---|---|---|
+| Was Sie tun | einen kleinen Dienst bei einem Anbieter einrichten (zum Beispiel Cloudflare Workers mit kostenlosem Tarif), Adresse und Kennwort bei eBay eintragen, Testmeldung senden | im Entwicklerportal den Schalter "Not persisting eBay data" setzen und einen Grund wählen |
+| Aufwand | einmalig, geschätzt eine Stunde; technisches Grundverständnis hilfreich | wenige Minuten |
+| Laufend | Dienst muss erreichbar bleiben; meist kein weiterer Aufwand | keiner |
+| Passt zu LotScout? | ja | nur eingeschränkt: Die Ausnahme setzt voraus, dass Sie **keine eBay-Daten speichern**. LotScout speichert aber Angebotsdaten mit Verkäufernamen auf Ihrem Mac. Falsche Angaben können laut eBay zu Strafen oder zur Sperre führen. |
+
+Die Entscheidung und die Verantwortung gegenüber eBay liegen bei Ihnen. Für Weg A ist eine fertige Vorlage des Empfangsdienstes mit Schritt-für-Schritt-Anleitung geplant; bis dahin finden Sie die Anforderungen in der oben verlinkten eBay-Anleitung.
+
 
 ## Updates und Ihre Daten
 
