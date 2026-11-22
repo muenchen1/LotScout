@@ -19,6 +19,21 @@ LotScout ist ein privates Projekt und steht in keiner Verbindung zu eBay.
    - **Anderen Ort wählen …**.
    LotScout legt dort eine leere Datenbank sowie die Ordner Bilder und Sicherungen an und startet neu.
 
+## Warum ein eigener eBay-Schlüssel?
+
+Naheliegend wäre, dass LotScout einfach die eBay-Seiten aufruft und die Angaben daraus abliest, so wie Sie es im Browser tun. Das macht LotScout bewusst nicht:
+
+- **eBay verbietet es.** Die eBay-Nutzungsbedingungen untersagen, eBay ohne ausdrückliche Erlaubnis mit Robotern, Scrapern, Werkzeugen zur Datenerfassung oder anderen automatisierten Mitteln zu nutzen ([eBay User Agreement](https://www.ebay.com/help/policies/member-behavior-policies/user-agreement?id=4259), Abschnitt "Using eBay"). Wer es trotzdem tut, riskiert die Sperre seines eBay-Kontos.
+- **Es wäre unzuverlässig.** Die Webseiten sind für Menschen gemacht und ändern ihren Aufbau häufig. Ein Programm, das sie ausliest, liefert dann plötzlich falsche oder gar keine Werte.
+
+Für Programme bietet eBay eine eigene, offizielle Schnittstelle an (die eBay Browse API). Sie liefert die Angaben geordnet und eindeutig: Preis mit Währung, Gebote, verkaufte und verfügbare Menge, Ende, Versandkosten nach Deutschland, Bilder. Genau diese Schnittstelle nutzt LotScout.
+
+Der Zugang zur Schnittstelle läuft über einen Entwicklerschlüssel:
+
+- Der Schlüssel ist **kostenlos**, gehört aber einer bestimmten Person. Laut eBay-Lizenz darf er nicht an andere weitergegeben werden ([eBay API License Agreement](https://developer.ebay.com/support/api-license-agreement)). Deshalb kann LotScout keinen Schlüssel mitliefern, und jeder Nutzer legt sich seinen eigenen an.
+- eBay begrenzt die Zahl der Abrufe je Schlüssel und Tag. Für eine private Sammlung mit einigen tausend Artikeln reicht das gut aus.
+- LotScout fragt mit dem Schlüssel nur öffentliche Angebotsdaten ab. Es meldet sich nicht mit Ihrem eBay-Konto an und kann weder bieten noch kaufen.
+
 ## eBay-Zugang einrichten
 
 eBay erlaubt nicht, Entwicklerschlüssel weiterzugeben. Jeder Nutzer braucht deshalb seinen eigenen Schlüssel.
