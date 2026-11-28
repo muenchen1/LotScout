@@ -20,6 +20,30 @@ struct AufraeumOptionen: Codable, Equatable {
     var geloeschteLeeren = true         // "Gelöschte Objekte" endgültig leeren (mit Bild)
     var komprimieren = true             // Datenbank bei Bedarf komprimieren
     var neuFlag = true                  // Neu-gespeichert-Flag löschen
+    // Ergänzt 28.11.2026 (Wunsch Nutzer: möglichst wenig auf der SSD). Beide Vorgabe aus.
+    var verwaisteBilder = false         // Bilder im eigenen Bilderordner ohne Artikel in der Datenbank in den Papierkorb
+    var bilderGeloeschteIgnorieren = false // Bilder der Artikel in "Gelöschte Objekte" und "Ignorieren" in den Papierkorb, Artikel bleiben
+
+    init() {}
+    init(beendeteIgnorierte: Bool, beschreibungenIgnorierte: Bool, geloeschteLeeren: Bool, komprimieren: Bool, neuFlag: Bool,
+         verwaisteBilder: Bool = false, bilderGeloeschteIgnorieren: Bool = false) {
+        self.beendeteIgnorierte = beendeteIgnorierte; self.beschreibungenIgnorierte = beschreibungenIgnorierte
+        self.geloeschteLeeren = geloeschteLeeren; self.komprimieren = komprimieren; self.neuFlag = neuFlag
+        self.verwaisteBilder = verwaisteBilder; self.bilderGeloeschteIgnorieren = bilderGeloeschteIgnorieren
+    }
+    /// Gespeicherte Einstellungen älterer Fassungen haben die neuen Schlüssel nicht; fehlende Werte nehmen die Vorgabe,
+    /// statt dass alle Einstellungen auf die Vorgabe zurückfallen.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let v = AufraeumOptionen()
+        beendeteIgnorierte = try c.decodeIfPresent(Bool.self, forKey: .beendeteIgnorierte) ?? v.beendeteIgnorierte
+        beschreibungenIgnorierte = try c.decodeIfPresent(Bool.self, forKey: .beschreibungenIgnorierte) ?? v.beschreibungenIgnorierte
+        geloeschteLeeren = try c.decodeIfPresent(Bool.self, forKey: .geloeschteLeeren) ?? v.geloeschteLeeren
+        komprimieren = try c.decodeIfPresent(Bool.self, forKey: .komprimieren) ?? v.komprimieren
+        neuFlag = try c.decodeIfPresent(Bool.self, forKey: .neuFlag) ?? v.neuFlag
+        verwaisteBilder = try c.decodeIfPresent(Bool.self, forKey: .verwaisteBilder) ?? v.verwaisteBilder
+        bilderGeloeschteIgnorieren = try c.decodeIfPresent(Bool.self, forKey: .bilderGeloeschteIgnorieren) ?? v.bilderGeloeschteIgnorieren
+    }
 
     static let schluessel = "aufraeumen.optionen"
     static let schluesselBeenden = "aufraeumen.beimBeenden"
@@ -67,6 +91,7 @@ extension Datenbank {
             teile.append(o.beschreibungenIgnorierte ? "ordner_id=\(Datenbank.ordnerIgnorieren)" : Datenbank.abgelaufenIgnoriert(jetzt))
         }
         if o.geloeschteLeeren { teile.append("ordner_id=\(Datenbank.ordnerGeloescht)") }
+        if o.bilderGeloeschteIgnorieren { teile.append("ordner_id IN (\(Datenbank.ordnerGeloescht),\(Datenbank.ordnerIgnorieren))") }
         guard !teile.isEmpty else { return [] }
         var n: [String] = []
         try abfrage("SELECT article_no FROM artikel WHERE " + teile.map { "(\($0))" }.joined(separator: " OR ")) { st in
@@ -107,6 +132,11 @@ extension Datenbank {
                 let n = try abfrage("UPDATE artikel SET article_desc=NULL, pic_saved=0 WHERE ordner_id=\(Datenbank.ordnerIgnorieren) AND (length(article_desc)>0 OR pic_saved=1)")
                 teile.append("\(n) Beschreibungen bzw. Bilder in Ignorieren entfernt")
             }
+            if o.bilderGeloeschteIgnorieren {
+                // Vor dem Leeren: Artikel bleiben, nur das Bild entfällt (Datei geht in AppZustand.aufraeumen in den Papierkorb).
+                let n = try abfrage("UPDATE artikel SET pic_saved=0 WHERE ordner_id IN (\(Datenbank.ordnerGeloescht),\(Datenbank.ordnerIgnorieren)) AND pic_saved=1")
+                teile.append("\(n) Artikel in Gelöschte Objekte und Ignorieren ohne Bild")
+            }
             if o.geloeschteLeeren {
                 let n = try loescheArtikelEndgueltig("ordner_id=\(Datenbank.ordnerGeloescht)")
                 teile.append("\(n) Artikel aus Gelöschte Objekte endgültig gelöscht")
@@ -127,6 +157,13 @@ extension Datenbank {
         }
         return teile
     }
+
+    /// Alle Artikelnummern der Datenbank (für die Suche nach verwaisten Bildern).
+    func alleArtikelnummern() throws -> Set<String> {
+        var s = Set<String>()
+        try abfrage("SELECT article_no FROM artikel") { st in if let c = sqlite3_column_text(st, 0) { s.insert(String(cString: c)) } }
+        return s
+    }
 }
 
 struct AufraeumDialog: View {
@@ -143,6 +180,8 @@ struct AufraeumDialog: View {
             Toggle("Ordner \"Gelöschte Objekte\" endgültig leeren (\(zahlen.geloeschte))", isOn: $o.geloeschteLeeren)
             Toggle("Datenbank bei Bedarf automatisch komprimieren", isOn: $o.komprimieren)
             Toggle("\"Neu gespeichert\"-Flag löschen (\(zahlen.neuFlag))", isOn: $o.neuFlag)
+            Toggle("Verwaiste Bilder löschen (Bilder ohne Artikel in der Datenbank)", isOn: $o.verwaisteBilder)
+            Toggle("Bilder der Artikel in \"Gelöschte Objekte\" und \"Ignorieren\" löschen (Artikel bleiben)", isOn: $o.bilderGeloeschteIgnorieren)
             HStack { Spacer(); Button("Abbrechen") { dismiss() }
                 Button("Endgültig aufräumen", role: .destructive) { z.aufraeumen(o); dismiss() } }
         }.toggleStyle(.checkbox).padding().frame(width: 500)
@@ -172,6 +211,8 @@ struct EinstellungenAnsicht: View {
                     Toggle("Ordner \"Gelöschte Objekte\" endgültig leeren", isOn: $o.geloeschteLeeren)
                     Toggle("Datenbank bei Bedarf automatisch komprimieren", isOn: $o.komprimieren)
                     Toggle("\"Neu gespeichert\"-Flag löschen", isOn: $o.neuFlag)
+                    Toggle("Verwaiste Bilder löschen (Bilder ohne Artikel in der Datenbank)", isOn: $o.verwaisteBilder)
+                    Toggle("Bilder der Artikel in \"Gelöschte Objekte\" und \"Ignorieren\" löschen (Artikel bleiben)", isOn: $o.bilderGeloeschteIgnorieren)
                 }.padding(.leading, 18).disabled(!beimBeenden)
                 Text("Bilder werden nur im eigenen Bilderordner von LotScout gelöscht (Papierkorb). Der BayWotch-Ordner pics bleibt unverändert.")
                     .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)

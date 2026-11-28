@@ -964,6 +964,15 @@ final class AppZustand: ObservableObject {
             let (weg, bleiben) = bilder.entferne(nummern)
             teile.append("\(weg) Bilder aus pics_neu in den Papierkorb")
             if bleiben > 0 { teile.append("\(bleiben) Bilder in pics nicht angetastet") }
+            if o.verwaisteBilder {   // 28.11.2026: Bilder ohne Artikel im eigenen Bilderordner
+                let verwaist = bilder.verwaisteDateien(artikel: try db.alleArtikelnummern())
+                let gesamt = ((try? FileManager.default.contentsOfDirectory(atPath: bilder.zusatz.path)) ?? []).count
+                if Bilder.verwaistZuViele(verwaist.count, gesamt: gesamt) {
+                    teile.append("verwaiste Bilder nicht gelöscht: \(verwaist.count) von \(gesamt) wären zu viele (Schutz, bitte Datenbank und Bilderordner prüfen)")
+                } else {
+                    teile.append("\(bilder.entferneDateien(verwaist)) verwaiste Bilder in den Papierkorb")
+                }
+            }
             let text = teile.joined(separator: ", ")
             db.ereignis(beimBeenden ? "Aufräumen beim Beenden" : "Aufräumen", text)
             if beimBeenden { return }
@@ -1064,11 +1073,13 @@ final class AppZustand: ObservableObject {
                     // Festpreis, Ende weniger als 31 Tage vorbei (eine verpasste Monatsverlängerung, z. B. Verkäufer im Urlaub): Ende monatlich ab Start
                     // weiterschieben (eBay-Regel). Höchstens dreimal ohne Antwort von eBay (etwa 90 Tage), danach als beendet annehmen.
                     // Ende 31 bis 90 Tage vorbei: unklar, nur Abgleichzeit setzen (Korrektur 14.11.2026 nach Test mit <Artikelnummer>).
+                    // Ergänzt 28.11.2026 (Wunsch Nutzer, Fall <Artikelnummer>): Festpreis und Ende mehr als 31 Tage vorbei: sofort als beendet annehmen,
+                    // nicht bis Tag 90 warten. Auktionen bleiben bei der bisherigen Regel.
                     let endeDatum = ArtikelTabelle.lesen.date(from: z.ende)
                     let schonGeschoben = db.endeOhneEbayGeschoben(z.nummer)
-                    if let e = endeDatum, e < Date().addingTimeInterval(-90 * 86400) || (e < Date() && schonGeschoben >= 3) {
+                    if EbayClient.nichtAbrufbarBeendet(ende: endeDatum, kaufoptionen: z.kaufoptionen, schonGeschoben: schonGeschoben) {
                         try? db.alsBeendetAngenommen(z.nummer); angenommen += 1
-                        db.ereignis("Info", "Artikel bei eBay nicht abrufbar (HTTP 404), Ende \(z.ende) über 90 Tage vorbei oder dreimal ohne eBay weitergeschoben (\(schonGeschoben)): als beendet angenommen, nicht von eBay bestätigt: \(z.nummer) (\(z.titel.prefix(60)))")
+                        db.ereignis("Info", "Artikel bei eBay nicht abrufbar (HTTP 404), Ende \(z.ende) über 90 Tage vorbei, Festpreis über 31 Tage vorbei oder dreimal ohne eBay weitergeschoben (\(schonGeschoben)): als beendet angenommen, nicht von eBay bestätigt: \(z.nummer) (\(z.titel.prefix(60)))")
                     } else if let e = endeDatum, e < Date(), e > Date().addingTimeInterval(-31 * 86400),
                               let neu = EbayClient.festpreisEnde(start: z.start, optionen: z.kaufoptionen.split(separator: ",").map(String.init)) {
                         try? db.schiebeEnde(z.nummer, neu); geschoben += 1

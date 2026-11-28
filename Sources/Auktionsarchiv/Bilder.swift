@@ -64,6 +64,39 @@ final class Bilder {
         return (weg, bleiben)
     }
 
+    /// Verwaiste Bilder (28.11.2026): Bilddateien im eigenen Ordner, deren Name (ohne Endung) keine Artikelnummer der
+    /// Datenbank ist, auch Dateien ohne Nummer im Namen. Nur Bildendungen; nie im BayWotch-Ordner pics.
+    /// Leer, wenn der eigene Ordner gleich pics ist oder die Datenbank keine Artikel hat (Schutz vor Fehlgriff).
+    func verwaisteDateien(artikel: Set<String>) -> [String] {
+        guard !artikel.isEmpty else { return [] }
+        if let o = ordner, o.standardizedFileURL.path == zusatz.standardizedFileURL.path { return [] }
+        let endungen: Set<String> = ["jpg", "jpeg", "png", "gif", "webp"]
+        let namen = (try? FileManager.default.contentsOfDirectory(atPath: zusatz.path)) ?? []
+        return namen.filter { n in
+            let u = URL(fileURLWithPath: n)
+            return !n.hasPrefix(".") && endungen.contains(u.pathExtension.lowercased()) && !artikel.contains(u.deletingPathExtension().lastPathComponent)
+        }.sorted()
+    }
+
+    /// Legt die genannten Dateien des eigenen Ordners in den Papierkorb. Ergebnis: Anzahl.
+    func entferneDateien(_ namen: [String]) -> Int {
+        var weg = 0
+        for n in namen where !n.contains("/") {
+            let url = zusatz.appendingPathComponent(n)
+            if (try? FileManager.default.trashItem(at: url, resultingItemURL: nil)) != nil {
+                weg += 1
+                let nr = URL(fileURLWithPath: n).deletingPathExtension().lastPathComponent
+                if index[nr] == url { index[nr] = nil }
+            }
+        }
+        cache.removeAllObjects()
+        return weg
+    }
+
+    /// Schutzgrenze: Mehr als die Hälfte des Ordners (und mehr als 100 Dateien) als verwaist gilt als Fehlgriff
+    /// (z. B. falsche Datenbank geöffnet); dann wird nichts gelöscht.
+    static func verwaistZuViele(_ verwaist: Int, gesamt: Int) -> Bool { verwaist > 100 && verwaist * 2 > gesamt }
+
     func bild(_ nummer: String, max: Int) -> NSImage? {
         guard let url = index[nummer] else { return nil }
         let key = "\(url.path)#\(max)" as NSString

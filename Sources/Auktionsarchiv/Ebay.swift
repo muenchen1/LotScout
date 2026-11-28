@@ -333,6 +333,16 @@ final class EbayClient {
         let f = DateFormatter(); f.timeZone = TimeZone(identifier: "Europe/Berlin"); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
         return f.string(from: d)
     }
+    /// Abgleich, eBay meldet HTTP 404: als beendet annehmen? Ende über 90 Tage vorbei, dreimal ohne eBay weitergeschoben,
+    /// oder (ergänzt 28.11.2026, Wunsch Nutzer) Festpreis und Ende über 31 Tage vorbei.
+    static func nichtAbrufbarBeendet(ende: Date?, kaufoptionen: String, schonGeschoben: Int, jetzt: Date = Date()) -> Bool {
+        guard let e = ende else { return false }
+        let opt = kaufoptionen.uppercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        let festpreis = opt.contains("FIXED_PRICE") && !opt.contains("AUCTION")
+        return e < jetzt.addingTimeInterval(-90 * 86400) || (e < jetzt && schonGeschoben >= 3)
+            || (festpreis && e < jetzt.addingTimeInterval(-31 * 86400))
+    }
+
     /// Festpreisangebote ohne Enddatum (eBay Browse API liefert keins): wie BayWotch das nächste Monatsende der Laufzeit,
     /// also Start + n Kalendermonate, kleinstes n mit Ergebnis nach jetzt. Beleg: Abgleich in der Aufnahme 08.11.2026,
     /// 599 von 615 abgeglichenen laufenden Festpreisartikeln passen sekundengenau (Projekt_Tracking.md).

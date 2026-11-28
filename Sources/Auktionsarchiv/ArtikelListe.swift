@@ -105,8 +105,8 @@ struct ArtikelListe: NSViewRepresentable {
         func datum(_ s: String?) -> Spalte.Wert { (s ?? "").isEmpty ? .leer : .text(s!) }
         return [
             Spalte(id: "status", titel: "Status", breite: 44, rechts: false, text: { _ in "" }, wert: { .zahl(Status.rang($0)) }),
-            Spalte(id: "daten", titel: "Daten", breite: 58, rechts: false, text: { _ in "" }, wert: { .zahl($0.ungespeichert ? 0 : ($0.istTreffer && $0.gespeichertIn != nil ? 1 : ($0.vollstaendig ? 3 : 2))) }),
-            Spalte(id: "merker", titel: "Merker", breite: 52, rechts: false, text: { a in a.beobachtet ? "👁" : "" }, wert: { .zahl(($0.beobachtet ? 0 : 4) + ($0.ungespeichert ? 0 : 2) + ($0.neuGespeichert ? 0 : 1)) }),
+            Spalte(id: "daten", titel: "Daten", breite: 58, rechts: false, text: { _ in "" }, wert: { .zahl(Double(($0.ungespeichert ? 0 : ($0.istTreffer && $0.gespeichertIn != nil ? 1 : ($0.vollstaendig ? 3 : 2))) * 2 + ($0.neuGespeichert ? 0 : 1))) }),   // sortiert wie angezeigt, inkl. ✱ (28.11.2026)
+            Spalte(id: "merker", titel: "Merker", breite: 52, rechts: false, text: { a in a.beobachtet ? "👁" : "" }, wert: { .zahl(($0.beobachtet ? 0 : 2) + ($0.ungespeichert ? 0 : 1)) }),   // nur was Merker zeigt; ✱ zählt bei Daten (28.11.2026)
             Spalte(id: "bild", titel: "Bild", breite: 36, rechts: false, text: { _ in "" }, wert: { _ in .leer }),
             Spalte(id: "titel", titel: "Artikelname", breite: 380, rechts: false, text: { $0.titel }, wert: { .text($0.titel) }),
             Spalte(id: "w", titel: "Währung", breite: 54, rechts: false, text: { a in zw[a.waehrungId]?.code == "EUR" ? "€" : (zw[a.waehrungId]?.code ?? "") }, wert: { .text(zw[$0.waehrungId]?.code ?? "") }),

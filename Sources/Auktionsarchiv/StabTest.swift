@@ -590,6 +590,64 @@ enum StabTest {
             } catch { pruefe(false, "ZU Abbruch: \(error.localizedDescription)") }
             try? FileManager.default.removeItem(atPath: zuOrdner)
 
+            // ---------- NA: eBay 404, als beendet annehmen (28.11.2026, Fall <Artikelnummer>) ----------
+            print("== NA eBay nicht abrufbar")
+            do {
+                let j = Date(), tag = 86400.0
+                let f = { (t: Double, o: String, g: Int) in EbayClient.nichtAbrufbarBeendet(ende: j.addingTimeInterval(-t * tag), kaufoptionen: o, schonGeschoben: g, jetzt: j) }
+                pruefe(f(84, "FIXED_PRICE", 0) && f(32, "FIXED_PRICE,BEST_OFFER", 0) && f(40, "FIXED_PRICE,SHOP", 0),
+                       "NA1 Festpreis, Ende 32 bis 84 Tage vorbei: als beendet angenommen")
+                pruefe(!f(84, "AUCTION", 0) && !f(84, "FIXED_PRICE,AUCTION", 0) && !f(84, "", 0),
+                       "NA2 Auktion, Auktion mit Sofortkauf, unbekannt, 84 Tage: noch nicht angenommen (Regel 90 Tage)")
+                pruefe(!f(20, "FIXED_PRICE", 0) && !f(30.9, "FIXED_PRICE", 0), "NA3 Festpreis unter 31 Tage: nicht angenommen (wird weitergeschoben)")
+                pruefe(f(91, "AUCTION", 0) && f(91, "", 0) && f(1, "AUCTION", 3) && !f(-5, "FIXED_PRICE", 0),
+                       "NA4 bisherige Regeln: über 90 Tage, dreimal geschoben; Ende in der Zukunft nie")
+                let za = (try? db.artikel(wo: "a.auction_type=3 AND a.kaufoptionen IS NULL", ordnerNamen: [:]))?.first
+                pruefe(za?.kaufoptionen == "FIXED_PRICE" && EbayClient.nichtAbrufbarBeendet(ende: j.addingTimeInterval(-84 * tag), kaufoptionen: za?.kaufoptionen ?? "", schonGeschoben: 0, jetzt: j),
+                       "NA5 BayWotch-Artikel Typ 3 ohne Kaufoptionen (\(za?.nummer ?? "keiner")) gilt beim Laden als Festpreis: \(za?.kaufoptionen ?? "-")")
+            }
+
+            // ---------- VB: verwaiste Bilder und Bilder in Gelöschte Objekte/Ignorieren beim Beenden (28.11.2026) ----------
+            print("== VB Bilder aufräumen")
+            do {
+                // VB1 alte gespeicherte Einstellungen ohne die neuen Schlüssel behalten ihre Werte
+                let alt = #"{"beendeteIgnorierte":false,"beschreibungenIgnorierte":true,"geloeschteLeeren":true,"komprimieren":false,"neuFlag":true}"#
+                let o1 = try? JSONDecoder().decode(AufraeumOptionen.self, from: Data(alt.utf8))
+                pruefe(o1 != nil && o1!.beendeteIgnorierte == false && o1!.komprimieren == false && o1!.geloeschteLeeren && !o1!.verwaisteBilder && !o1!.bilderGeloeschteIgnorieren,
+                       "VB1 alte Einstellungen bleiben, neue Schalter Vorgabe aus")
+                // VB2 Erkennung verwaister Dateien in einem Testordner
+                let vbOrdner = NSTemporaryDirectory() + "lotscout_vb_\(ProcessInfo.processInfo.processIdentifier)"
+                let fm = FileManager.default
+                try? fm.removeItem(atPath: vbOrdner); try fm.createDirectory(atPath: vbOrdner + "/neu", withIntermediateDirectories: true)
+                try fm.createDirectory(atPath: vbOrdner + "/pics", withIntermediateDirectories: true)
+                let vorhanden = text(db, "SELECT article_no FROM artikel LIMIT 1") ?? ""
+                // "Be.jpg" gehört zu einem echten BayWotch-Artikel mit Nummer "Be" (Befund 28.11.2026), "Xyz.jpg" zu keinem
+                let mitBe = (try? db.alleArtikelnummern())?.contains("Be") ?? false
+                for n in ["\(vorhanden).jpg", "999999999999.png", "Xyz.jpg", ".DS_Store", "notiz.txt"] + (mitBe ? ["Be.jpg"] : []) { fm.createFile(atPath: vbOrdner + "/neu/" + n, contents: Data([1])) }
+                fm.createFile(atPath: vbOrdner + "/pics/888888888888.jpg", contents: Data([1]))
+                let alle = try db.alleArtikelnummern()
+                let b = Bilder(ordner: URL(fileURLWithPath: vbOrdner + "/pics"), zusatz: URL(fileURLWithPath: vbOrdner + "/neu"))
+                let v = b.verwaisteDateien(artikel: alle)
+                pruefe(!vorhanden.isEmpty && v == ["999999999999.png", "Xyz.jpg"], "VB2 verwaist nur Bilddateien ohne Artikel im eigenen Ordner (Be.jpg mit Artikel \"Be\" bleibt), pics und Nicht-Bilder unberührt: \(v)")
+                pruefe(b.verwaisteDateien(artikel: []).isEmpty, "VB3 leere Datenbank: nichts gilt als verwaist (Schutz)")
+                let gleich = Bilder(ordner: URL(fileURLWithPath: vbOrdner + "/neu"), zusatz: URL(fileURLWithPath: vbOrdner + "/neu"))
+                pruefe(gleich.verwaisteDateien(artikel: alle).isEmpty, "VB4 eigener Ordner gleich BayWotch-Ordner: nichts (Schutz)")
+                pruefe(Bilder.verwaistZuViele(218, gesamt: 36057) == false && Bilder.verwaistZuViele(30000, gesamt: 36057) && Bilder.verwaistZuViele(60, gesamt: 80) == false,
+                       "VB5 Schutzgrenze: 218 von 36.057 erlaubt, 30.000 von 36.057 gesperrt, kleine Ordner bis 100 erlaubt")
+                try? fm.removeItem(atPath: vbOrdner)
+                // VB6 Bilder der Artikel in Gelöschte Objekte und Ignorieren: Artikel bleiben, pic_saved 0
+                _ = try db.abfrage("UPDATE artikel SET pic_saved=1 WHERE article_no IN (SELECT article_no FROM artikel WHERE ordner_id IN (1,2) LIMIT 3)")
+                let artikelVor = zahl(db, "SELECT COUNT(*) FROM artikel")
+                let inBeiden = zahl(db, "SELECT COUNT(*) FROM artikel WHERE ordner_id IN (1,2)")
+                let nur = AufraeumOptionen(beendeteIgnorierte: false, beschreibungenIgnorierte: false, geloeschteLeeren: false, komprimieren: false, neuFlag: false,
+                                           verwaisteBilder: false, bilderGeloeschteIgnorieren: true)
+                let nummern = try db.aufraeumBildNummern(nur, jetzt: Datenbank.jetzt)
+                let teile = try db.aufraeumen(nur, jetzt: Datenbank.jetzt)
+                pruefe(Int64(nummern.count) == inBeiden && zahl(db, "SELECT COUNT(*) FROM artikel") == artikelVor
+                       && zahl(db, "SELECT COUNT(*) FROM artikel WHERE ordner_id IN (1,2) AND pic_saved=1") == 0,
+                       "VB6 \(nummern.count) Bildnummern aus Gelöschte Objekte und Ignorieren, Artikel bleiben (\(artikelVor)), pic_saved dort 0: \(teile.joined(separator: ", "))")
+            } catch { pruefe(false, "VB Abbruch: \(error.localizedDescription)") }
+
             // ---------- TR, EX: Transaktionen und CSV-Export (22.11.2026) ----------
             print("== TR Transaktionen, EX Export")
             let trNr = text(db, "SELECT article_no FROM transaktion GROUP BY article_no ORDER BY COUNT(*) DESC LIMIT 1") ?? ""

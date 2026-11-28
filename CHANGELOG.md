@@ -23,3 +23,6 @@ Erste öffentliche Fassung.
 - Erkennung des eBay-Platzhalterbilds über die Prüfsumme statt über die Bildgröße
 - Mengen bei Varianten (Artikelgruppen) werden über alle Varianten summiert
 - CSV-Export: Versand als Zahl, Selbstabholer als "nur Abholung"
+- Artikelliste: Spalten Merker und Daten sortieren nach dem, was sie anzeigen (seit 28.11.2026)
+- Abgleich: Festpreisangebote, die eBay nicht mehr liefert (HTTP 404) und deren Ende mehr als 31 Tage zurückliegt, gelten sofort als beendet (angenommen); Auktionen weiter erst nach 90 Tagen (seit 28.11.2026)
+- Aufräumen beim Beenden: neue Schalter "Verwaiste Bilder löschen" und "Bilder der Artikel in Gelöschte Objekte und Ignorieren löschen", jeweils in den Papierkorb und mit Schutzgrenze (seit 28.11.2026)
