@@ -12,8 +12,10 @@ rm -rf build; A=build/LotScout.app
 mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources/de.lproj"
 lipo -create "$C/x86_64/x86_64-apple-macosx/release/Auktionsarchiv" "$C/arm64/arm64-apple-macosx/release/Auktionsarchiv" -output "$A/Contents/MacOS/Auktionsarchiv"
 cp Info.plist "$A/Contents/Info.plist"
+# Buildnummer = Bauzeitpunkt JJJJMMTT.HHMM, im Fenster "Über LotScout" in Klammern hinter der Version sichtbar
+BUILD=$(date +%Y%m%d.%H%M); plutil -replace CFBundleVersion -string "$BUILD" "$A/Contents/Info.plist"
 cp Ressourcen/LotScout.icns "$A/Contents/Resources/LotScout.icns"
 codesign --force -s - -r="designated => identifier \"$KENNUNG\"" "$A"
 codesign --verify "$A"
 ( cd build && ditto -c -k --keepParent LotScout.app "LotScout-$VERSION.zip" )
-echo "Fertig: build/LotScout.app und build/LotScout-$VERSION.zip ($(lipo -archs "$A/Contents/MacOS/Auktionsarchiv"))"
+echo "Fertig: build/LotScout.app und build/LotScout-$VERSION.zip (Build $BUILD, $(lipo -archs "$A/Contents/MacOS/Auktionsarchiv"))"
