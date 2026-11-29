@@ -3,6 +3,10 @@
 Format: jede Fassung mit Datum, darunter die Änderungen in kurzen Punkten.
 Versionsnummern: dritte Stelle Fehlerkorrekturen, zweite Stelle neue Funktionen, erste Stelle große Brüche.
 
+## Noch nicht veröffentlicht
+
+- Fenstertitel nur noch "LotScout" (vorher mit altem Arbeitsnamen "Prototyp v2")
+
 ## 0.9.0 (29.11.2026)
 
 Erste öffentliche Fassung.

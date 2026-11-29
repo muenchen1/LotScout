@@ -1120,7 +1120,7 @@ struct AuktionsarchivApp: App {
         NSApplication.shared.setActivationPolicy(.regular)
     }
     var body: some Scene {
-        WindowGroup("LotScout (Prototyp v2)") {
+        WindowGroup("LotScout") {
             HauptAnsicht().environmentObject(zustand).frame(minWidth: 1300, minHeight: 760)
                 .onAppear { delegate.zustand = zustand; NSApplication.shared.activate(ignoringOtherApps: true) }
         }
