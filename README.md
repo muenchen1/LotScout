@@ -19,7 +19,7 @@ LotScout ist ein privates Projekt und steht in keiner Verbindung zu eBay.
 4. Beim ersten Start fragt LotScout, wo die Daten liegen sollen:
    - **In Dokumente/LotScout anlegen** (Vorgabe), oder
    - **Anderen Ort wählen …**.
-   LotScout legt dort eine leere Datenbank sowie die Ordner Bilder und Sicherungen an und startet neu.
+   LotScout legt dort eine leere Datenbank und den Ordner Bilder an und startet neu. Der Ordner Sicherungen entsteht bei der ersten Sicherung.
 
 ## Warum ein eigener eBay-Schlüssel?
 

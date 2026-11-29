@@ -10,9 +10,9 @@ final class Bilder {
     private let cache = NSCache<NSString, NSImage>()
     private(set) var anzahlDateien = 0
 
-    init(ordner: URL?, zusatz: URL) {
+    init(ordner: URL?, zusatz: URL, anlegen: Bool = true) {
         self.ordner = ordner; self.zusatz = zusatz
-        try? FileManager.default.createDirectory(at: zusatz, withIntermediateDirectories: true)
+        if anlegen { try? FileManager.default.createDirectory(at: zusatz, withIntermediateDirectories: true) }   // anlegen = false beim Erststart ohne Datenbank (29.11.2026)
         lies(zusatz); if let ordner { lies(ordner) }   // pics zuletzt, überschreibt also gleiche Nummern
     }
 

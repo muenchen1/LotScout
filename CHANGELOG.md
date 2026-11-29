@@ -3,7 +3,7 @@
 Format: jede Fassung mit Datum, darunter die Änderungen in kurzen Punkten.
 Versionsnummern: dritte Stelle Fehlerkorrekturen, zweite Stelle neue Funktionen, erste Stelle große Brüche.
 
-## 0.9.0 (in Vorbereitung)
+## 0.9.0 (29.11.2026)
 
 Erste öffentliche Fassung.
 
@@ -26,3 +26,4 @@ Erste öffentliche Fassung.
 - Artikelliste: Spalten Merker und Daten sortieren nach dem, was sie anzeigen (seit 28.11.2026)
 - Abgleich: Festpreisangebote, die eBay nicht mehr liefert (HTTP 404) und deren Ende mehr als 31 Tage zurückliegt, gelten sofort als beendet (angenommen); Auktionen weiter erst nach 90 Tagen (seit 28.11.2026)
 - Aufräumen beim Beenden: neue Schalter "Verwaiste Bilder löschen" und "Bilder der Artikel in Gelöschte Objekte und Ignorieren löschen", jeweils in den Papierkorb und mit Schutzgrenze (seit 28.11.2026)
+- Erster Start: Wer im Dialog "Keine LotScout-Datenbank gefunden" Beenden wählt, behält keinen leeren Ordner Dokumente/LotScout mit Sperrdatei mehr zurück (seit 29.11.2026)

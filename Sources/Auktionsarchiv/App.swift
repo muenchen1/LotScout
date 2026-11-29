@@ -213,8 +213,12 @@ final class AppZustand: ObservableObject {
         // außer mit -erststarttest (dann ohne Neustart).
         let datenbankFehlt = !FileManager.default.fileExists(atPath: Pfade.datenbank)
             && (!CommandLine.arguments.contains("-datenbank") || CommandLine.arguments.contains("-erststarttest"))
-        AppZustand.sichereEinzigeInstanz()
-        bilder = Bilder(ordner: Pfade.baywotchBilderLesen ? URL(fileURLWithPath: Pfade.bilder) : nil, zusatz: URL(fileURLWithPath: Pfade.bilderNeu))
+        // Korrektur 29.11.2026 (Wunsch Nutzer): ohne Datenbank weder Sperrdatei noch Bilderordner anlegen. Vorher blieb nach
+        // "Beenden" im Erststart-Dialog der Ordner Dokumente/LotScout mit Bilder und lotscout_betrieb.sqlite.lotscout-sperre zurück.
+        // Nach dem Anlegen startet LotScout neu; dann gibt es die Datenbank, und Sperre und Bilderordner entstehen wie bisher.
+        if !datenbankFehlt { AppZustand.sichereEinzigeInstanz() }
+        bilder = Bilder(ordner: Pfade.baywotchBilderLesen ? URL(fileURLWithPath: Pfade.bilder) : nil, zusatz: URL(fileURLWithPath: Pfade.bilderNeu),
+                        anlegen: !datenbankFehlt)
         do {
             let d = try Datenbank(pfad: Pfade.datenbank)
             db = d
