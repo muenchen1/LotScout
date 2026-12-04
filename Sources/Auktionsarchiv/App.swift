@@ -84,7 +84,15 @@ final class AppZustand: ObservableObject {
     @Published var automatischerAbgleich = UserDefaults.standard.bool(forKey: "automatischerAbgleich") {
         didSet { UserDefaults.standard.set(automatischerAbgleich, forKey: "automatischerAbgleich") }
     }
-    @Published var fehler: String?
+    @Published var fehler: String? {
+        didSet {
+            // 04.12.2026 (Prüfbericht Codex): SQLite meldet "readonly database", wenn die Datenbankdatei bei laufendem LotScout
+            // verschoben wurde (Vorfall 29.11.2026 13:53). Hinweis anhängen, was zu tun ist.
+            if let f = fehler, f.contains("readonly database"), !f.contains("verschoben") {
+                fehler = f + ". Wurde der LotScout-Ordner bei laufendem LotScout verschoben oder umbenannt? LotScout beenden, Ordner an den alten Ort zurück, neu starten. Nichts ist verloren, die letzte Änderung wurde nur nicht gespeichert."
+            }
+        }
+    }
     @Published var hinweise: [String] = []
     @Published var apiHeute = 0
     @Published var suchbereich: Suchbereich = .ebay
@@ -149,6 +157,17 @@ final class AppZustand: ObservableObject {
     @Published var ebayZugangOffen = false
     /// Datenbank fehlt beim Start (erster Start auf einem Mac): Rückfrage im Hauptfenster
     @Published var datenbankFehltFrage = false
+    /// Bilderordner fehlt bei vorhandener Datenbank (04.12.2026, Prüfbericht Codex nach dem Vorfall 28./29.11.2026: Ordner Bilder
+    /// war umbenannt, LotScout legte still einen leeren an und lud danach 35.962 Bilder nach). Jetzt erst fragen, nichts anlegen.
+    @Published var bilderOrdnerFehltFrage = false
+    var bilderOrdnerDa: Bool { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: bilder.zusatz.path, isDirectory: &d) && d.boolValue }
+    func bilderOrdnerAnlegen() {
+        do {
+            try FileManager.default.createDirectory(at: bilder.zusatz, withIntermediateDirectories: true)
+            db?.ereignis("Warnung", "Bilderordner fehlte, auf Wunsch leer neu angelegt: \(bilder.zusatz.path)")
+            status = "Leerer Bilderordner angelegt"
+        } catch { fehler = "Bilderordner nicht anlegbar: \(error.localizedDescription)" }
+    }
     /// Legt die neue leere Datenbank an und startet LotScout neu (bei -erststarttest ohne Neustart)
     /// Ordner für die Ersteinrichtung: Ordner der gesuchten Datenbank (ohne Einstellung Dokumente/LotScout)
     var ersteinrichtungVorgabe: String { (Pfade.datenbank as NSString).deletingLastPathComponent }
@@ -217,8 +236,11 @@ final class AppZustand: ObservableObject {
         // "Beenden" im Erststart-Dialog der Ordner Dokumente/LotScout mit Bilder und lotscout_betrieb.sqlite.lotscout-sperre zurück.
         // Nach dem Anlegen startet LotScout neu; dann gibt es die Datenbank, und Sperre und Bilderordner entstehen wie bisher.
         if !datenbankFehlt { AppZustand.sichereEinzigeInstanz() }
+        // Datenbank da, Bilderordner fehlt (nicht in Prüfläufen mit -datenbank): nicht still anlegen, sondern im Fenster fragen
+        let bilderFehlen = !datenbankFehlt && !CommandLine.arguments.contains("-datenbank")
+            && !FileManager.default.fileExists(atPath: Pfade.bilderNeu)
         bilder = Bilder(ordner: Pfade.baywotchBilderLesen ? URL(fileURLWithPath: Pfade.bilder) : nil, zusatz: URL(fileURLWithPath: Pfade.bilderNeu),
-                        anlegen: !datenbankFehlt)
+                        anlegen: !datenbankFehlt && !bilderFehlen)
         do {
             let d = try Datenbank(pfad: Pfade.datenbank)
             db = d
@@ -341,6 +363,7 @@ final class AppZustand: ObservableObject {
         ebayZugangQuelle = EbayZugang.quelle
         if (ebayZugangQuelle == .keiner && !CommandLine.arguments.contains("-datenbank") && db != nil) || CommandLine.arguments.contains("-zugangansicht") { ebayZugangOffen = true }
         if datenbankFehlt { fehler = nil; datenbankFehltFrage = true }
+        if bilderFehlen { bilderOrdnerFehltFrage = true; db?.ereignis("Warnung", "Bilderordner fehlt beim Start: \(Pfade.bilderNeu)") }
         if !CommandLine.arguments.contains("-filtertest") && !CommandLine.arguments.contains("-stattest") && !CommandLine.arguments.contains("-fehlertest"),
            ebayZugangQuelle != .keiner {
             UserDefaults.standard.register(defaults: ["kategorien.pruefen": true])
@@ -479,6 +502,11 @@ final class AppZustand: ObservableObject {
     /// nur in Prototyp/pics_neu speichern (pics wird nie beschrieben), pic_saved = 1 setzen.
     func fehlendeBilderNachladen(vorgabe: [Zeile]? = nil) async {
         guard let db, !laeuft else { return }
+        // 04.12.2026: ohne Bilderordner nicht nachladen (sonst gelten alle Bilder als fehlend, Vorfall 29.11.2026)
+        guard bilderOrdnerDa else {
+            fehler = "Bilder nachladen abgebrochen: Bilderordner nicht gefunden (\(bilder.zusatz.path)). Wurde er umbenannt oder verschoben? LotScout beenden und den Ordner zurückholen."
+            db.ereignis("Warnung", fehler ?? ""); return
+        }
         let liste = (vorgabe ?? aktuelleListe).filter { !$0.istTreffer && !bilder.vorhanden($0.nummer) && ($0.bildURL ?? "").hasPrefix("http") }
         if liste.isEmpty { status = "Keine fehlenden Bilder"; return }
         laeuft = true; defer { laeuft = false }
@@ -510,7 +538,7 @@ final class AppZustand: ObservableObject {
             } catch { fehl += 1; netz += 1 }
         }
         let gruende = fehl == 0 ? "" : " (Bild bei eBay nicht mehr vorhanden \(platzhalter), Server meldet Fehler oder kein Bild \(httpFehler), Adresse oder Netzwerk \(netz))"
-        ereignisMitAbrufen("Bilder", "Fehlende Bilder nachgeladen: \(ok) gespeichert in pics_neu, \(fehl) Fehler" + gruende)
+        ereignisMitAbrufen("Bilder", "Fehlende Bilder nachgeladen: \(ok) gespeichert im Bilderordner, \(fehl) Fehler" + gruende)
         status = "Bilder nachladen: \(ok) geladen, \(fehl) Fehler"
         neuLaden()
     }
@@ -966,7 +994,7 @@ final class AppZustand: ObservableObject {
             let nummern = try db.aufraeumBildNummern(o, jetzt: jetzt)
             var teile = try db.aufraeumen(o, jetzt: jetzt)
             let (weg, bleiben) = bilder.entferne(nummern)
-            teile.append("\(weg) Bilder aus pics_neu in den Papierkorb")
+            teile.append("\(weg) Bilder aus dem Bilderordner in den Papierkorb")
             if bleiben > 0 { teile.append("\(bleiben) Bilder in pics nicht angetastet") }
             if o.verwaisteBilder {   // 28.11.2026: Bilder ohne Artikel im eigenen Bilderordner
                 let verwaist = bilder.verwaisteDateien(artikel: try db.alleArtikelnummern())
@@ -1121,9 +1149,12 @@ struct AuktionsarchivApp: App {
     }
     var body: some Scene {
         WindowGroup("LotScout") {
-            HauptAnsicht().environmentObject(zustand).frame(minWidth: 1300, minHeight: 760)
+            // Mindestbreite 1440 statt 1300 (04.12.2026, Erstinstallation auf dem M2, Bilder 410 und 411): bei 1300 Punkten war der
+            // Inhalt links (Ordnernamen) und rechts ("Suche bei eBay") abgeschnitten. Neues Fenster startet mit 1500 x 900.
+            HauptAnsicht().environmentObject(zustand).frame(minWidth: 1440, minHeight: 760)
                 .onAppear { delegate.zustand = zustand; NSApplication.shared.activate(ignoringOtherApps: true) }
         }
+        .defaultSize(width: 1500, height: 900)
         .commands {
             // Menüleiste neu geordnet (Prüfung aller Menüpunkte 18.11.2026, Freigabe Nutzer): Ordner, Artikel, Abgleich, Suche, Datenbank.
             // Die BayWotch-Menüs "Alle Ordner", "Alle Artikel" und "Extras" sind aufgelöst (Bilder 308 bis 312, Projekt_Tracking).

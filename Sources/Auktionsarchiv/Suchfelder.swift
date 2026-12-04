@@ -219,7 +219,7 @@ struct SuchKopf<Knopf: View, NurEbayLinks: View, NurEbayRechts: View, OrtFeld: V
                 }
                 GridRow {
                     Text("Verkäufer")
-                    HStack(spacing: 4) { TextField("Nur: Name, mehrere mit | getrennt", text: $verkaeufer).focused($fokus, equals: .verkaeufer); historieKnopf(.verkaeufer); radierer { verkaeufer = "" } }
+                    HStack(spacing: 4) { TextField("Nur: Name, mehrere mit | getrennt", text: $verkaeufer).focused($fokus, equals: .verkaeufer); historieKnopf(.verkaeufer).help("Verkäufer einzeln hinzufügen oder entfernen, frühere Verkäufer übernehmen"); radierer { verkaeufer = "" } }
                     Text("Menge")
                     HStack(spacing: 4) {
                         vonBis($mengeVon, $mengeBis).disabled(art == .ebay)
@@ -244,8 +244,9 @@ struct SuchKopf<Knopf: View, NurEbayLinks: View, NurEbayRechts: View, OrtFeld: V
             letzterFokus = neu
         }
         .sheet(item: $historieFeld) { f in
-            HistorieDialog(titel: f == .suchtext ? "Suchtext" : "Verkäufer", feld: f == .suchtext ? "suchtext" : "verkaeufer",
-                           wert: f == .suchtext ? $suchtext : $verkaeufer)
+            // Verkäufer: eigener Dialog mit einem Verkäufer je Zeile (29.11.2026, Wunsch Nutzer); Suchtext: Historie wie bisher
+            if f == .verkaeufer { SuchVerkaeuferDialog(wert: $verkaeufer) }
+            else { HistorieDialog(titel: "Suchtext", feld: "suchtext", wert: $suchtext) }
         }
         .sheet(isPresented: $assistentOffen) { SuchtextAssistent(suchtext: $suchtext) }
     }

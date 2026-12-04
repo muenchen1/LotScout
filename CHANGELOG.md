@@ -3,9 +3,16 @@
 Format: jede Fassung mit Datum, darunter die Änderungen in kurzen Punkten.
 Versionsnummern: dritte Stelle Fehlerkorrekturen, zweite Stelle neue Funktionen, erste Stelle große Brüche.
 
-## Noch nicht veröffentlicht
+## 1.0.0 (04.12.2026)
+
+Erste stabile Fassung: Erstinstallation aus dem Release und Update von 0.9.0 auf einem zweiten Mac geprüft; Daten, Suchmasken und Einstellungen bleiben beim Update erhalten.
 
 - Fenstertitel nur noch "LotScout" (vorher mit altem Arbeitsnamen "Prototyp v2")
+- Verkäuferfeld: neuer Dialog über "…" mit einem Verkäufer je Zeile (einzeln hinzufügen und entfernen, früher verwendete Verkäufer einzeln übernehmen)
+- Fehlt beim Start der Bilderordner, obwohl die Datenbank da ist, fragt LotScout nach, statt still einen leeren Ordner anzulegen; "Fehlende Bilder nachladen" bricht ohne Bilderordner ab
+- Meldung "attempt to write a readonly database" mit Hinweis, dass der LotScout-Ordner wohl bei laufendem Programm verschoben wurde
+- README: genauere Angabe, wo Daten, Bilder, Einstellungen und Schlüssel liegen
+- Hauptfenster: Startgröße 1500 x 900, Mindestbreite 1440; der obere Bereich behält seine nötige Breite, die Ordnerspalte gibt nach. Vorher war der Inhalt bei der Standardbreite links und rechts abgeschnitten
 
 ## 0.9.0 (29.11.2026)
 

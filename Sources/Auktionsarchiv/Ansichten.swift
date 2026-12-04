@@ -18,7 +18,9 @@ struct HauptAnsicht: View {
             VSplitView {
                 HSplitView {
                     OrdnerListe().frame(minWidth: 220, idealWidth: 300, maxWidth: 480)
-                    ObererBereich().frame(minWidth: 600, maxWidth: .infinity, maxHeight: .infinity)
+                    // Mindestbreite 1020 statt 600 (04.12.2026, Update-Test M2, Bild 417): der Inhalt braucht rund 1000 Punkte; mit 600
+                    // schnitt das Fenster bei breiter Ordnerspalte links und rechts ab. Jetzt gibt die Ordnerspalte nach.
+                    ObererBereich().frame(minWidth: 1020, maxWidth: .infinity, maxHeight: .infinity)
                 }.frame(minHeight: 260, idealHeight: 400)
                 UntererBereich().frame(minHeight: 220, maxHeight: .infinity)
             }
@@ -48,6 +50,13 @@ struct HauptAnsicht: View {
         .sheet(isPresented: $z.aufgabenOffen) { AufgabenDialog().environmentObject(z) }
         .sheet(isPresented: $z.maskeUnterOffen) { MaskeSpeichernUnterDialog().environmentObject(z) }
         .sheet(isPresented: $z.ebayZugangOffen) { EbayZugangAssistent().environmentObject(z) }
+        .alert("Bilderordner nicht gefunden", isPresented: $z.bilderOrdnerFehltFrage) {
+            Button("Beenden", role: .cancel) { exit(0) }
+            Button("Ohne Bilder weiterarbeiten") { z.status = "Bilderordner fehlt: Bilder werden nicht angezeigt und nicht nachgeladen" }
+            Button("Leeren Bilderordner anlegen") { z.bilderOrdnerAnlegen() }
+        } message: {
+            Text("Die Datenbank ist da, aber der Bilderordner fehlt:\n\(Pfade.bilderNeu)\n\nWurde der Ordner umbenannt oder verschoben? Dann bitte Beenden wählen, den Ordner zurückholen und LotScout neu starten. Ein leerer Ordner bedeutet, dass alle Bilder neu von eBay geladen werden müssten; alte Bilder liefert eBay oft nicht mehr.")
+        }
         .alert("Keine LotScout-Datenbank gefunden", isPresented: $z.datenbankFehltFrage) {
             Button("In " + z.ersteinrichtungVorgabe.replacingOccurrences(of: Pfade.home + "/Documents", with: "Dokumente") + " anlegen") { z.neueDatenbankAnlegenUndNeustart() }
             Button("Anderen Ort wählen …") { DispatchQueue.main.async { z.ersteinrichtungOrtWaehlen() } }

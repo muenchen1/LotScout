@@ -136,6 +136,80 @@ struct HistorieDialog: View {
     private func laden() { liste = EingabeHistorie.eintraege(feld) }
 }
 
+/// Verkäufer einzeln bearbeiten (29.11.2026, Wunsch Nutzer): oben die Verkäufer der Suchmaske je Zeile (entfernen, hinzufügen),
+/// unten alle früher verwendeten Verkäufer einzeln (aus der Historie, Kombinationen mit "|" aufgeteilt). Gespeichert wird weiter
+/// mit "|" getrennt wie BayWotch und wie der eBay-Filter sellers:{a|b}.
+struct SuchVerkaeuferDialog: View {
+    @Binding var wert: String
+    @Environment(\.dismiss) private var schliessen
+    @State private var namen: [String] = []
+    @State private var gewaehlt: String?
+    @State private var neuerName = ""
+    @State private var frueher: [String] = []
+    @State private var frueherGewaehlt: String?
+    /// Aus der Historie zu löschende Namen; geschrieben erst bei "Übernehmen", "Abbrechen" verwirft sie (04.12.2026, Prüfbericht Codex)
+    @State private var ausHistorie: Set<String> = []
+
+    static func teile(_ s: String) -> [String] { s.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+    private func enthaelt(_ n: String) -> Bool { namen.contains { $0.lowercased() == n.lowercased() } }
+    private func dazu(_ n: String) {
+        for x in Self.teile(n) where !enthaelt(x) { namen.append(x) }
+        neuerName = ""
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Verkäufer").font(.headline)
+            Text("Die Suche liefert nur Angebote dieser Verkäufer. Jede Zeile ist ein Verkäufer (eBay-Name).")
+                .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            List(namen, id: \.self, selection: $gewaehlt) { Text($0) }
+                .frame(height: 150).overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            HStack {
+                TextField("eBay-Name des Verkäufers", text: $neuerName).onSubmit { dazu(neuerName) }
+                Button("Hinzufügen") { dazu(neuerName) }.disabled(neuerName.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Entfernen") { if let g = gewaehlt { namen.removeAll { $0 == g }; gewaehlt = nil } }.disabled(gewaehlt == nil)
+                Button("Alle entfernen") { namen = []; gewaehlt = nil }.disabled(namen.isEmpty)
+            }
+            Divider()
+            Text("Früher verwendete Verkäufer").font(.subheadline.bold())
+            List(frueher, id: \.self, selection: $frueherGewaehlt) { n in
+                Text(n).foregroundColor(enthaelt(n) ? .secondary : .primary)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture(count: 2).onEnded { dazu(n) })
+            }.frame(height: 150).overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            HStack {
+                Button("In die Suchmaske übernehmen") { if let f = frueherGewaehlt { dazu(f) } }.disabled(frueherGewaehlt == nil || frueherGewaehlt.map(enthaelt) == true)
+                Button("Aus der Historie löschen") {
+                    if let f = frueherGewaehlt { ausHistorie.insert(f.lowercased()); frueherGewaehlt = nil; laden() }
+                }.disabled(frueherGewaehlt == nil)
+                Spacer()
+            }
+            Text("Doppelklick auf einen früheren Verkäufer übernimmt ihn ebenfalls. Alle Änderungen, auch das Löschen aus der Historie, gelten erst mit \"Übernehmen\"; \"Abbrechen\" verwirft sie.").font(.caption).foregroundColor(.secondary)
+            HStack {
+                Spacer()
+                Button("Abbrechen") { schliessen() }.keyboardShortcut(.cancelAction)
+                Button("Übernehmen") {
+                    if !neuerName.trimmingCharacters(in: .whitespaces).isEmpty { dazu(neuerName) }
+                    wert = namen.joined(separator: "|")
+                    if !ausHistorie.isEmpty {
+                        // Namen aus allen Historien-Einträgen entfernen; leere und doppelte Einträge fallen weg
+                        let l = EingabeHistorie.eintraege("verkaeufer").map { Self.teile($0).filter { !ausHistorie.contains($0.lowercased()) }.joined(separator: "|") }.filter { !$0.isEmpty }
+                        var gesehen = Set<String>(); EingabeHistorie.setze("verkaeufer", l.filter { gesehen.insert($0).inserted })
+                    }
+                    EingabeHistorie.merke("verkaeufer", wert)
+                    schliessen()
+                }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(16).frame(width: 480)
+        .onAppear { namen = Self.teile(wert); laden() }
+    }
+    private func laden() {
+        var gesehen = Set<String>(); var l: [String] = []
+        for e in EingabeHistorie.eintraege("verkaeufer") { for n in Self.teile(e) where !ausHistorie.contains(n.lowercased()) && gesehen.insert(n.lowercased()).inserted { l.append(n) } }
+        frueher = l.sorted { $0.lowercased() < $1.lowercased() }
+    }
+}
+
 // MARK: Suchtext-Assistent (Kap. 5)
 
 struct SuchtextTeile: Equatable {
