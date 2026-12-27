@@ -346,16 +346,27 @@ final class AppZustand: ObservableObject {
                         _ = try? db.abfrage("DELETE FROM artikel WHERE article_no=?", [.text(n)])
                         let r = try? db.speichere([d.treffer], inOrdner: 6, beobachten: false)
                         print("NEU GESPEICHERT \(n): \(r.map { "\($0.neu) neu" } ?? "Fehler"), Kaufoptionen \(d.treffer.kaufoptionen)")
-                        for h in db.preisMengenHistorie(n) { print("  \(h.zeitpunkt) | \(h.waehrung ?? "-") | \(h.preisE4.map(String.init) ?? "-") | \(h.angeboten.map(String.init) ?? "-") | \(h.verkauft.map(String.init) ?? "-") | \(h.quelle)") }
+                        for h in db.preisMengenHistorie(n) { print("  \(h.zeitpunkt) | \(h.waehrung ?? "-") | \(h.preisE4.map(String.init) ?? "-") | Gebot \(h.gebotE4.map(String.init) ?? "-") | Gebote \(h.gebote.map(String.init) ?? "-") | \(h.angeboten.map(String.init) ?? "-") | \(h.verkauft.map(String.init) ?? "-") | \(h.quelle)") }
                         continue
                     }
                     do { if let d = try await e.artikel(n) { try db.abgleich(d); print("ABGLEICH \(n) ok") } else { print("ABGLEICH \(n) keine Daten") } }
                     catch { print("ABGLEICH \(n) Fehler \(error)") }
-                    for h in db.preisMengenHistorie(n) where h.quelle != "BayWotch" { print("  \(h.zeitpunkt) | \(h.waehrung ?? "-") | \(h.preisE4.map(String.init) ?? "-") | \(h.angeboten.map(String.init) ?? "-") | \(h.verkauft.map(String.init) ?? "-") | \(h.quelle)") }
+                    for h in db.preisMengenHistorie(n) where h.quelle != "BayWotch" { print("  \(h.zeitpunkt) | \(h.waehrung ?? "-") | \(h.preisE4.map(String.init) ?? "-") | Gebot \(h.gebotE4.map(String.init) ?? "-") | Gebote \(h.gebote.map(String.init) ?? "-") | \(h.angeboten.map(String.init) ?? "-") | \(h.verkauft.map(String.init) ?? "-") | \(h.quelle)") }
                     print("  BayWotch-Einträge: \(db.preisMengenHistorie(n).filter { $0.quelle == "BayWotch" }.count)")
                 }
                 exit(0)
             }
+        }
+        // Ansichtstest (27.12.2026, nur mit -datenbank <Kopie>): -historieansicht <Nummer> öffnet die Preis- und Mengenhistorie beim Start
+        if let i = CommandLine.arguments.firstIndex(of: "-historieansicht"), i + 1 < CommandLine.arguments.count, Pfade.testErlaubt {
+            let nr = CommandLine.arguments[i + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.historieAuftrag = HistorieAuftrag(nummer: nr, titel: "Ansichtstest " + nr) }
+        }
+        // Ansichtstest Rechtsklick-Menü (27.12.2026, nur mit -datenbank <Kopie>): -menueansicht <Ordner> <Zeile>
+        if let i = CommandLine.arguments.firstIndex(of: "-menueansicht"), i + 2 < CommandLine.arguments.count, Pfade.testErlaubt,
+           let o = Int64(CommandLine.arguments[i + 1]), let zeile = Int(CommandLine.arguments[i + 2]) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.waehle(o, mitUnterordnern: false) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 7) { ArtikelMenue.ansichtstest(zeile) }
         }
         // eBay-Zugang (21.11.2026): ohne eigenen Schlüssel beim Start den Assistenten zeigen (nicht in Prüfläufen; Ansichtstest -zugangansicht)
         // -zugangtestdienst: Testinstanz nutzt einen eigenen Schlüsselbund-Eintrag und nicht die Datei, der echte Zugang bleibt unberührt
@@ -892,9 +903,21 @@ final class AppZustand: ObservableObject {
             Zeile(nummer: x.nummer, titel: x.titel, ende: x.ende ?? "", gebotE4: x.gebotE4, sofortE4: x.sofortE4,
                   waehrungId: waehrungen.first { $0.value.code == x.waehrung }?.key ?? -1, gebote: x.gebote, beobachtet: false,
                   bildURL: x.bildURL, verkaeufer: x.verkaeufer, versandE4: x.versandE4, beendet: x.beendet, kaufoptionen: x.kaufoptionen,
-                  gespeichertIn: nil, aktualisiert: nil, istTreffer: true, zustand: x.zustandCode)
+                  gespeichertIn: nil, aktualisiert: nil, istTreffer: true, zustand: x.zustandCode,
+                  // Statussymbol bei beendeten Artikeln wie in der Artikelliste: verkauft = verkaufte Menge > 0 oder (Auktion) Gebote > 0.
+                  // Vorher fehlte das, jeder beendete Artikel der Nummern Suche zeigte den gelben Smiley (Fehler gemeldet 19.12.2026, Artikel <Artikelnummer>).
+                  verkauft: x.beendet && ((x.verkauft ?? 0) > 0 || (x.kaufoptionen.contains("AUCTION") && x.gebote > 0)))
         }
         for i in treffer.indices where trefferDaten[treffer[i].nummer]?.nurAbholung == true { treffer[i].x.versandCode = -3 }
+        // Schon gespeicherte, beendete Artikel: Status zusätzlich aus der Datenbank (Gebote oder verkaufte Menge),
+        // falls eBay nach dem Ende weniger liefert (19.12.2026, Artikel <Artikelnummer>)
+        let beendetGespeichert = treffer.filter { $0.beendet && !$0.verkauft && g[$0.nummer] != nil }.compactMap { Int64($0.nummer) }
+        if !beendetGespeichert.isEmpty {
+            var verkaufteNr = Set<String>()
+            _ = try? db.abfrage("SELECT article_no FROM artikel WHERE article_no IN (" + beendetGespeichert.map { _ in "?" }.joined(separator: ",") + ") AND (COALESCE(quant_sold,0)>0 OR COALESCE(bid_count,0)>0)",
+                                beendetGespeichert.map { Datenbank.Wert.int($0) }) { st in if let z = Datenbank.zahl(st, 0) { verkaufteNr.insert(String(z)) } }
+            for i in treffer.indices where verkaufteNr.contains(treffer[i].nummer) { treffer[i].verkauft = true }
+        }
         // Handbuch Kap. 9: bei der Nummern Suche werden Artikel ignorierter Verkäufer gelistet, aber in den Ordner "Ignorieren" verschoben
         let ignoriert = (try? db.ignorierteVerkaeufer()) ?? []
         let zuIgnorieren = t.filter { ignoriert.contains($0.verkaeufer.lowercased()) && g[$0.nummer] != Datenbank.ordnerIgnorieren }

@@ -3,6 +3,14 @@
 Format: jede Fassung mit Datum, darunter die Änderungen in kurzen Punkten.
 Versionsnummern: dritte Stelle Fehlerkorrekturen, zweite Stelle neue Funktionen, erste Stelle große Brüche.
 
+## 1.1.0 (27.12.2026)
+
+- Preis- und Mengenhistorie jetzt für alle Angebote, auch Auktionen: zusätzlich Gebotspreis und Zahl der Gebote; jede Zeile enthält den vollständigen Stand. Artikel ohne eigenen Stand bekommen ihn beim nächsten Abgleich
+- Rechtsklick auf Artikel in der Liste öffnet ein Menü mit den passenden Funktionen (bei eBay öffnen, Historie, Abgleichen, Beobachten, Notiz, Preisgruppe, Verschieben, Ignorieren, Löschen, Exportieren und weitere); gilt für alle markierten Artikel
+- Ordner lassen sich im Ordnerbaum mit der Maus auf einen anderen Ordner ziehen; auf der Kopfzeile "Ordner" losgelassen kommen sie auf die oberste Ebene
+- Nummern Suche bei eBay: beendete, verkaufte Artikel zeigen jetzt den grünen Haken statt des gelben Smileys (verkauft = verkaufte Menge oder bei Auktionen Gebote; bei schon gespeicherten Artikeln zusätzlich aus der Datenbank)
+- Datenbank: wird beim ersten Start ergänzt (Schemastand 3); vorher legt LotScout automatisch eine Sicherung an. Fassung 1.0.0 und ältere öffnen die Datenbank danach nicht mehr
+
 ## 1.0.0 (04.12.2026)
 
 Erste stabile Fassung: Erstinstallation aus dem Release und Update von 0.9.0 auf einem zweiten Mac geprüft; Daten, Suchmasken und Einstellungen bleiben beim Update erhalten.

@@ -202,6 +202,7 @@ struct ArtikelListe: NSViewRepresentable {
         let t = ListenTabelle()
         let zustand = z
         t.kopieren = { [weak zustand] in zustand?.kopiereNummern() }
+        t.zeilenMenue = { [weak k] zeile in k?.rechtsklick(zeile) }
         t.allowsMultipleSelection = true
         t.allowsColumnReordering = true
         t.allowsColumnResizing = true
@@ -486,6 +487,7 @@ struct ArtikelListe: NSViewRepresentable {
             let p = NSPasteboardItem(); p.setString(zeilen[row].nummer, forType: .string); return p
         }
         func tableView(_ t: NSTableView, draggingSession s: NSDraggingSession, willBeginAt p: NSPoint, forRowIndexes r: IndexSet) {
+            OrdnerZiehen.id = nil
             ArtikelZiehen.nummern = r.compactMap { $0 < zeilen.count ? zeilen[$0].nummer : nil }
         }
         func tableView(_ t: NSTableView, draggingSession s: NSDraggingSession, endedAt p: NSPoint, operation: NSDragOperation) {
@@ -545,6 +547,16 @@ struct ArtikelListe: NSViewRepresentable {
         @objc func einzelklick(_ t: NSTableView) {
             guard t.clickedRow >= 0, t.clickedRow < zeilen.count else { return }
             if z.suchbereich != .details { z.suchbereich = .details }
+        }
+
+        /// Rechtsklick: nicht markierte Zeile zuerst markieren, markierte Mehrfachauswahl bleibt; Reiter oben bleibt unverändert
+        func rechtsklick(_ zeile: Int) -> NSMenu? {
+            guard let t = tabelle, zeile < zeilen.count else { return nil }
+            let nr = zeilen[zeile].nummer
+            if !t.selectedRowIndexes.contains(zeile) { t.selectRowIndexes(IndexSet(integer: zeile), byExtendingSelection: false) }
+            let a = Set(t.selectedRowIndexes.compactMap { $0 < zeilen.count ? zeilen[$0].nummer : nil })
+            if z.auswahl != a { z.zuletztMarkiert = nr; z.auswahl = a }
+            return ArtikelMenue.menue(z, angeklickt: nr)
         }
 
         @objc func doppelklick(_ t: NSTableView) {

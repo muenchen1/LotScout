@@ -83,9 +83,7 @@ struct OrdnerListe: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack { Text("Ordner").font(.caption).bold(); Spacer()
-                Button { z.ordnerDialog = .neu(z.gewaehlterOrdner) } label: { Image(systemName: "folder.badge.plus") }.buttonStyle(.borderless).help(z.neuerOrdnerHinweis)
-            }.padding(.horizontal, 8).padding(.vertical, 4)
+            OrdnerKopf()
             // Baum zum Auf- und Zuklappen wie BayWotch; Zustand wird im Feld expanded des Ordners gespeichert.
             List(selection: Binding(get: { z.gewaehlterOrdner }, set: { if $0 != nil { z.suchbereich = .ebay }; z.waehle($0) })) {
                 ForEach(z.kinder[0] ?? []) { o in OrdnerKnoten(o: o) }
@@ -187,7 +185,9 @@ struct OrdnerZeile: View {
         .contentShape(Rectangle())
         // Artikel aus der Liste hierher ziehen und loslassen: verschieben (Wunsch Nutzer 17.11.2026, wie BayWotch)
         .background(RoundedRectangle(cornerRadius: 4).fill(ziehZiel ? Color.accentColor.opacity(0.35) : Color.clear))
-        .onDrop(of: [UTType.plainText], isTargeted: $ziehZiel) { _ in z.ablegen(auf: o.id) }
+        // Ordner auf einen anderen Ordner ziehen (27.12.2026, OrdnerZiehen.swift)
+        .onDrop(of: [UTType.plainText], delegate: OrdnerAblage(z: z, ziel: o.id, darueber: $ziehZiel))
+        .modifier(OrdnerZiehbar(o: o))
         // Klick öffnet den Ordner (auch Oberordner: deren Zeile ist Teil eines Aufklapp-Elements und wird von der Liste
         // sonst nicht ausgewählt, Fehler gefunden 08.11.2026). Doppelklick wie BayWotch: Ordner mit allen Unterordnern öffnen.
         // Die Klickzahl kommt vom System; so wirkt der Doppelklick auch auf einen noch nicht ausgewählten Ordner.

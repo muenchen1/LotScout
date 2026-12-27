@@ -29,6 +29,15 @@ struct TextsucheOptionen: Equatable {
 final class ListenTabelle: NSTableView {
     var kopieren: (() -> Void)?
     @objc func copy(_ sender: Any?) { kopieren?() }
+    /// Rechtsklick auf eine Zeile (27.12.2026, ArtikelMenue.swift); auf leerer Fläche kein Menü
+    var zeilenMenue: ((Int) -> NSMenu?)?
+    private var letztesMenue: NSMenu?   // festhalten, bis die gewählte Aktion gelaufen ist
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let z = row(at: convert(event.locationInWindow, from: nil))
+        guard z >= 0 else { return nil }
+        letztesMenue = zeilenMenue?(z)
+        return letztesMenue
+    }
 }
 
 extension Datenbank {

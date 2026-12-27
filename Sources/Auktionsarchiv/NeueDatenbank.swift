@@ -71,7 +71,7 @@ CREATE TABLE artikel_extra (article_no TEXT PRIMARY KEY, bilder TEXT, merkmale T
 """#,
         #"""
 CREATE TABLE preis_menge_historie (article_no TEXT NOT NULL, zeitpunkt TEXT NOT NULL, waehrung TEXT,
-    sofortpreis_e4 INTEGER, menge_angeboten INTEGER, menge_verkauft INTEGER, quelle TEXT NOT NULL)
+    sofortpreis_e4 INTEGER, menge_angeboten INTEGER, menge_verkauft INTEGER, quelle TEXT NOT NULL, gebot_e4 INTEGER, gebote INTEGER)
 """#,
         #"""
 CREATE TABLE maxgebot_historie (artikelgruppe_id INTEGER NOT NULL REFERENCES artikelgruppe(id), reihenfolge INTEGER NOT NULL, zeitraum TEXT NOT NULL, preis_e4 INTEGER NOT NULL, waehrung TEXT, PRIMARY KEY (artikelgruppe_id, zeitraum))

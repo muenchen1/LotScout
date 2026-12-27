@@ -64,7 +64,7 @@ final class Datenbank {
         // Ordnereigenschaft "Beim Aufräumen nicht anfassen" (20.11.2026): 1 = Ordner und Unterordner werden von
         // "Beendete, nicht verkaufte nach Gelöschte Objekte" ausgenommen
         try? ausfuehren("ALTER TABLE ordner ADD COLUMN aufraeumen_schutz INTEGER")
-        // Preis- und Mengenhistorie für Festpreis- und Sofortkaufangebote (15.11.2026, PreisMengenHistorie.swift)
+        // Preis- und Mengenhistorie (15.11.2026; seit 27.12.2026 alle Angebote, PreisMengenHistorie.swift)
         richtePreisMengenHistorieEin()
         // Schemastand 2 (22.11.2026, Wunsch Nutzer): Zustand einheitlich Neu (1), Gebraucht (2), Ersatzteil (11) wie die eBay-Hauptgruppen.
         // BayWotch-Codes, belegt durch Abruf laufender Artikel bei eBay: 4 = Neu: Sonstige (1500) -> Neu; 3 = Refurbished (2010/2020),
@@ -88,7 +88,8 @@ final class Datenbank {
     /// neue Spalte, neuer Index; idempotent, oben in init), nie Löschen oder Umbenennen. Mit jeder Ergänzung diese Zahl um 1 erhöhen.
     /// 1 = Stand 22.11.2026 (alle Ergänzungen bis aufraeumen_schutz, Preis- und Mengenhistorie, Preisgruppen-Währungen).
     /// 2 = 22.11.2026 abends: Zustand einmalig vereinheitlicht (BayWotch-Codes 3 bis 10 auf Neu oder Gebraucht, siehe init).
-    static let schemaVersion: Int32 = 2
+    /// 3 = 27.12.2026: preis_menge_historie um gebot_e4 und gebote ergänzt (Historie für alle Angebote).
+    static let schemaVersion: Int32 = 3
 
     func schemaStand() -> Int32 {
         var v: Int32 = 0

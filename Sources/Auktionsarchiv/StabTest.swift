@@ -584,7 +584,7 @@ enum StabTest {
                 _ = try? d.abfrage("SELECT article_no, COALESCE(CAST(condition AS TEXT),'leer') FROM artikel") { st in w[Datenbank.text(st, 0) ?? ""] = Datenbank.text(st, 1) }
                 let soll = ["ZU-0": "leer", "ZU-1": "1", "ZU-2": "2", "ZU-3": "2", "ZU-4": "1", "ZU-5": "2", "ZU-6": "2", "ZU-7": "2", "ZU-8": "2", "ZU-9": "2", "ZU-10": "11"]
                 pruefe(w == soll, "ZU2 alte Codes vereinheitlicht (0 leer, 4 Neu, 3/6/7/8/9/10 Gebraucht, 1/2/11 bleiben): \(w == soll ? "ja" : "\(w)")")
-                pruefe(d.schemaStand() == 2, "ZU3 Schemastand 2")
+                pruefe(d.schemaStand() == Datenbank.schemaVersion, "ZU3 Schemastand \(Datenbank.schemaVersion)")
                 pruefe(zahl(db, "SELECT count(*) FROM artikel WHERE condition IS NOT NULL AND condition NOT IN (1,2,11)") == 0,
                        "ZU4 Prüfkopie: nur noch Neu, Gebraucht, Ersatzteil oder leer")
             } catch { pruefe(false, "ZU Abbruch: \(error.localizedDescription)") }
@@ -703,6 +703,122 @@ enum StabTest {
                     pruefe(EbayBild.istPlatzhalter(daten) == soll, "BP3 \(d) (\(daten.count) Byte): Soll \(soll ? "Platzhalter" : "echtes Bild"), Ist \(EbayBild.istPlatzhalter(daten) ? "Platzhalter" : "echtes Bild")")
                 }
             }
+
+            // ---------- PH: Preis- und Mengenhistorie für alle Angebote (27.12.2026) ----------
+            print("== PH Historie mit Geboten")
+            let phOrdner = NSTemporaryDirectory() + "lotscout_ph_\(ProcessInfo.processInfo.processIdentifier)"
+            do {
+                let phPfad = phOrdner + "/ph.sqlite"
+                try NeueDatenbank.anlegen(phPfad)
+                func tr(_ nr: String, _ opt: String, gebot: Int64 = 0, sofort: Int64 = 0, gebote: Int = 0, frei: Int? = nil, verkauft: Int? = nil) -> Treffer {
+                    var t = Treffer(nummer: nr, titel: "Test " + nr, gebotE4: gebot, sofortE4: sofort, waehrung: "EUR", gebote: gebote,
+                                    ende: "2099-01-01 12:00:00", start: "2026-12-01 12:00:00", verkaeufer: "", verkaeuferBewertung: nil, bildURL: nil,
+                                    versandE4: nil, kaufoptionen: opt, zustand: nil, webURL: nil, land: nil)
+                    t.verfuegbar = frei; t.verkauft = verkauft; return t
+                }
+                do {
+                    let d = try Datenbank(pfad: phPfad)
+                    func zeilen(_ nr: String) -> [String] {
+                        d.preisMengenHistorie(nr).map { h in [h.waehrung ?? "-"] .joined() + "|" + [h.preisE4, h.gebotE4, h.gebote, h.angeboten, h.verkauft].map { $0.map(String.init) ?? "-" }.joined(separator: "|") }
+                    }
+                    func soll(_ nr: String, _ s: [String], _ text: String) { let i = zeilen(nr); pruefe(i == s, "\(text): Ist \(i)") }
+                    _ = try d.speichere([tr("900000000001", "AUCTION", gebot: 10000, frei: 1, verkauft: 0)], inOrdner: 1, beobachten: false)
+                    soll("900000000001", ["EUR|-|10000|0|1|0"], "PH1 neue Auktion: erster Stand mit Gebot und 0 Geboten")
+                    try d.auffrischen(tr("900000000001", "AUCTION", gebot: 25000, gebote: 2))
+                    try d.auffrischen(tr("900000000001", "AUCTION", gebot: 25000, gebote: 2))
+                    soll("900000000001", ["EUR|-|10000|0|1|0", "EUR|-|25000|2|1|0"], "PH2 neues Gebot: eine vollständige Zeile, ohne Änderung keine weitere")
+                    _ = try d.speichere([tr("900000000002", "FIXED_PRICE", sofort: 500000, frei: 5, verkauft: 1)], inOrdner: 1, beobachten: false)
+                    try d.auffrischen(tr("900000000002", "FIXED_PRICE", sofort: 450000))
+                    soll("900000000002", ["EUR|500000|-|-|6|1", "EUR|450000|-|-|6|1"], "PH3 Festpreis: neuer Preis, Stückzahlen stehen mit in der Zeile, Gebote leer")
+                    _ = try d.speichere([tr("900000000003", "FIXED_PRICE,AUCTION", gebot: 10000, sofort: 90000, frei: 1, verkauft: 0)], inOrdner: 1, beobachten: false)
+                    for _ in 1...2 { try d.auffrischen(tr("900000000003", "AUCTION", gebot: 11000, gebote: 1)) }
+                    soll("900000000003", ["EUR|90000|10000|0|1|0", "EUR|-|11000|1|1|0"], "PH4 Auktion mit Sofortkauf: Sofortkaufpreis fällt nach dem ersten Gebot weg, nur eine Zeile")
+                    try d.abfrage("DELETE FROM preis_menge_historie WHERE article_no='900000000002'")
+                    try d.auffrischen(tr("900000000002", "FIXED_PRICE", sofort: 450000))
+                    soll("900000000002", ["EUR|450000|-|-|6|1"], "PH5 Artikel ohne eigenen Stand: einmal voller Stand auch ohne Änderung")
+                    try d.abfrage("DELETE FROM preis_menge_historie WHERE article_no='900000000001'")
+                    try d.auffrischen(tr("900000000001", "AUCTION", gebot: 30000, gebote: 3))
+                    pruefe(Set(zeilen("900000000001")) == ["EUR|-|25000|2|1|0", "EUR|-|30000|3|1|0"], "PH6 erster erkannter Wechsel: alter und neuer Stand vollständig: Ist \(zeilen("900000000001"))")
+                    _ = try d.speichere([tr("900000000004", "FIXED_PRICE", sofort: 70000)], inOrdner: 1, beobachten: false)
+                    try d.auffrischen(tr("900000000004", "FIXED_PRICE", sofort: 70000, frei: 3, verkauft: 2))
+                    soll("900000000004", ["EUR|70000|-|-|5|2"], "PH9 Suchtreffer ohne Stückzahlen: erste Zeile wird vervollständigt, keine zweite")
+                    try d.abfrage("UPDATE preis_menge_historie SET menge_angeboten=NULL, menge_verkauft=NULL, zeitpunkt='2026-12-01 10:00:00' WHERE article_no='900000000004'")
+                    try d.auffrischen(tr("900000000004", "FIXED_PRICE", sofort: 70000, frei: 3, verkauft: 2))
+                    soll("900000000004", ["EUR|70000|-|-|-|-", "EUR|70000|-|-|5|2"], "PH10 Stückzahlen erst viel später bekannt: eigene Zeile")
+                    // Schemastand 2 simulieren: Spalten fehlen
+                    try d.ausfuehren("ALTER TABLE preis_menge_historie DROP COLUMN gebot_e4; ALTER TABLE preis_menge_historie DROP COLUMN gebote; PRAGMA user_version = 2")
+                }
+                let d = try Datenbank(pfad: phPfad)
+                let gesichert = ((try? FileManager.default.contentsOfDirectory(atPath: phOrdner + "/Sicherungen")) ?? []).filter { $0.hasPrefix("LotScout_vor_Update_Schema2") }
+                pruefe(d.schemaStand() == Datenbank.schemaVersion && gesichert.count == 1 && d.preisMengenHistorie("900000000001").count == 2,
+                       "PH7 Schemastand 2 angehoben auf \(d.schemaStand()), Sicherung angelegt, Historie erhalten")
+                try d.auffrischen(tr("900000000001", "AUCTION", gebot: 30000, gebote: 3))
+                pruefe(d.preisMengenHistorie("900000000001").last?.gebote == 3, "PH8 nach dem Update: Gebote werden nachgetragen")
+            } catch { pruefe(false, "PH Abbruch: \(error)") }
+            try? FileManager.default.removeItem(atPath: phOrdner)
+
+            // ---------- RM: Rechtsklick-Menü der Artikelliste (27.12.2026) ----------
+            print("== RM Rechtsklick-Menü")
+            do {
+                let merk = (z.modus, z.lokal, z.auswahl, z.treffer, z.gewaehlterOrdner)
+                var nummern: [String] = []
+                _ = try? db.abfrage("SELECT article_no FROM artikel WHERE ordner_id NOT IN (1,2) AND artikelgruppe_id IS NOT NULL ORDER BY article_no LIMIT 2") { st in nummern.append(Datenbank.text(st, 0) ?? "") }
+                guard nummern.count == 2 else { throw Datenbank.Fehler("keine Testartikel") }
+                z.ordner = (try? db.ordner()) ?? z.ordner
+                z.lokal = try db.artikel(nummern: nummern, ordnerNamen: z.ordnerNamen); z.modus = .lokal
+                func an(_ m: NSMenu, _ t: String) -> Bool? { m.items.first { $0.title.hasPrefix(t) }?.isEnabled }
+                func waehle(_ m: NSMenu?, _ t: String) { (m?.items.first { $0.title.hasPrefix(t) } as? AktionsEintrag)?.ausfuehren() }
+                let n1 = nummern[0]
+                z.auswahl = [n1]
+                var m = ArtikelMenue.menue(z, angeklickt: n1)
+                pruefe(["Bei eBay", "Preis- und", "Transaktionen", "Notiz", "Preisgruppe", "In Ordner", "Artikel ignorieren", "Löschen", "Exportieren"].allSatisfy { an(m, $0) == true } && an(m, "Alle speichern") == nil,
+                       "RM1 ein gespeicherter Artikel: alle Einträge aktiv, kein Speichern (\(m.items.filter { !$0.isSeparatorItem }.count) Einträge)")
+                z.auswahl = Set(nummern); m = ArtikelMenue.menue(z, angeklickt: n1)
+                pruefe(m.items[0].title == "2 Artikel markiert" && an(m, "Preis- und") == false && an(m, "Transaktionen") == false && an(m, "Notiz") == false && an(m, "Löschen") == true,
+                       "RM2 zwei Artikel: Historie, Transaktionen und Notiz grau")
+                func ordnerTitel(_ m: NSMenu) -> Int { m.items.reduce(0) { $0 + ($1.submenu.map { ordnerTitel($0) } ?? ($1.isSeparatorItem ? 0 : 1)) } }
+                let om = ArtikelMenue.ordnerMenue(z), sollOrdner = z.ordner.filter { !$0.istSystem }.count
+                pruefe(ordnerTitel(om) == sollOrdner, "RM3 Untermenü Ordner enthält jeden Ordner genau einmal: Soll \(sollOrdner), Ist \(ordnerTitel(om))")
+                let beob = { zahl(db, "SELECT COALESCE(watch,0) FROM artikel WHERE article_no=?", [.text(n1)]) }
+                z.auswahl = [n1]; m = ArtikelMenue.menue(z, angeklickt: n1)
+                let b0 = beob(); waehle(m, b0 == 1 ? "Nicht mehr beobachten" : "Beobachten")
+                pruefe(beob() == 1 - b0, "RM4 Beobachten über das Menü: vorher \(b0), nachher \(beob())")
+                waehle(m.items.first { $0.title == "Preisgruppe" }?.submenu, "Entfernen")
+                pruefe(zahl(db, "SELECT COUNT(*) FROM artikel WHERE article_no=? AND artikelgruppe_id IS NULL", [.text(n1)]) == 1, "RM5 Preisgruppe entfernen über das Menü")
+                // erster Ordner der obersten Ebene ohne Unterordner, der nicht der jetzige ist
+                let jetzt = zahl(db, "SELECT ordner_id FROM artikel WHERE article_no=?", [.text(n1)])
+                let ziel = ArtikelMenue.ordnerMenue(z).items.first { i in i.submenu == nil && i.isEnabled && z.ordner.contains { $0.name == i.title && $0.id != jetzt } }
+                z.auswahl = [n1]; (ziel as? AktionsEintrag)?.ausfuehren()
+                let nachher = zahl(db, "SELECT ordner_id FROM artikel WHERE article_no=?", [.text(n1)])
+                pruefe(ziel != nil && nachher != jetzt && z.ordnerNamen[nachher] == ziel?.title, "RM6 Verschieben über das Menü: von \(z.ordnerNamen[jetzt] ?? "?") nach \(z.ordnerNamen[nachher] ?? "?"), gewählt \(ziel?.title ?? "keiner")")
+                // Suchtreffer: ungespeichert
+                z.treffer = [Zeile(nummer: "900000000099", titel: "Test", ende: "2099-01-01 12:00:00", gebotE4: 0, sofortE4: 10000, waehrungId: 7, gebote: 0, beobachtet: false,
+                                   bildURL: nil, verkaeufer: "x", versandE4: nil, beendet: false, kaufoptionen: "FIXED_PRICE", gespeichertIn: nil, aktualisiert: nil, istTreffer: true)]
+                z.modus = .treffer; z.auswahl = ["900000000099"]; z.gewaehlterOrdner = 6
+                m = ArtikelMenue.menue(z, angeklickt: "900000000099")
+                pruefe(m.items[0].title.hasPrefix("Speichern in") && m.items[0].isEnabled && an(m, "Alle speichern") == true && an(m, "Löschen") == false && an(m, "Notiz") == false && an(m, "Preisgruppe") == false,
+                       "RM7 Suchtreffer: \(m.items[0].title) zuerst; Löschen, Notiz und Preisgruppe grau")
+                (z.modus, z.lokal, z.auswahl, z.treffer, z.gewaehlterOrdner) = merk
+            } catch { pruefe(false, "RM Abbruch: \(error)") }
+
+            // ---------- OZ: Ordner mit der Maus verschieben (27.12.2026) ----------
+            print("== OZ Ordner ziehen")
+            do {
+                let a = try db.neuerOrdner(name: "ZZ Ziehtest A", ueberordner: nil), b = try db.neuerOrdner(name: "ZZ Ziehtest B", ueberordner: nil)
+                let a1 = try db.neuerOrdner(name: "ZZ Ziehtest A1", ueberordner: a)
+                z.ordner = try db.ordner()
+                func stand(_ id: Int64) -> String { text(db, "SELECT COALESCE(ueberordner_id,0)||'/'||COALESCE(folder_level,0) FROM ordner WHERE id=?", [.int(id)]) ?? "-" }
+                pruefe(!z.ordnerZielErlaubt(a, nach: a) && !z.ordnerZielErlaubt(a, nach: a1) && !z.ordnerZielErlaubt(a, nach: nil) && !z.ordnerZielErlaubt(a1, nach: a),
+                       "OZ1 abgelehnt: auf sich selbst, in eigenen Unterordner, dorthin wo er schon liegt")
+                pruefe(!z.ordnerZielErlaubt(a, nach: Datenbank.ordnerGeloescht) && !z.ordnerZielErlaubt(a, nach: Datenbank.ordnerIgnorieren) && !z.ordnerZielErlaubt(Datenbank.ordnerIgnorieren, nach: a),
+                       "OZ2 abgelehnt: Systemordner als Ziel oder Quelle")
+                let r1 = z.ordnerAblegen(a, auf: b)
+                pruefe(r1 && stand(a) == "\(b)/1" && stand(a1) == "\(a)/2", "OZ3 A nach B: A \(stand(a)), Unterordner A1 geht mit \(stand(a1)); \(z.status)")
+                let r2 = z.ordnerAblegen(a1, auf: nil)
+                pruefe(r2 && stand(a1) == "0/0", "OZ4 A1 auf oberste Ebene: \(stand(a1)); \(z.status)")
+                for o in [a1, a, b] { try db.abfrage("DELETE FROM ordner WHERE id=?", [.int(o)]) }
+                z.ordner = try db.ordner()
+            } catch { pruefe(false, "OZ Abbruch: \(error)") }
 
             // ---------- A: Teilliste bei "nur neu eingestellte" ----------
             print("== A Suchfortsetzung")
